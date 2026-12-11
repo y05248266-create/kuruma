@@ -1,0 +1,3017 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TECH-DRIVE LAB 3D（5段階難易度・3周・4回衝突ゲームオーバー版）</title>
+    <!-- Three.js r128 CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --card-bg: rgba(255, 255, 255, 0.96);
+            --hud-bg: rgba(15, 23, 42, 0.85);
+            --text-dark: #0f172a;
+            --text-muted: #475569;
+            --primary: #0284c7;
+            --emerald: #10b981;
+            --amber: #f59e0b;
+            --red: #ef4444;
+            --border-light: #e2e8f0;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-dark);
+            font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+            color: var(--text-dark);
+            touch-action: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            touch-action: none;
+        }
+
+        /* 衝突時の赤枠フラッシュ（カメラは揺らさない） */
+        #hit-flash {
+            position: fixed;
+            inset: 0;
+            z-index: 22;
+            pointer-events: none;
+            box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0);
+            transition: box-shadow 0.12s ease-out;
+        }
+        #hit-flash.active {
+            box-shadow: inset 0 0 42px 14px rgba(239, 68, 68, 0.85);
+        }
+
+        .hidden { display: none !important; }
+
+        /* オーバーレイ共通 */
+        .overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 30;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 12px;
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(5px);
+            overflow-y: auto;
+            touch-action: pan-y;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* タイトル・セッティング・リザルト共通モーダル */
+        .lab-modal {
+            width: 100%;
+            max-width: 1020px;
+            max-height: 95vh;
+            overflow-y: auto;
+            background: var(--card-bg);
+            border-radius: 20px;
+            padding: 18px 22px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+            touch-action: pan-y;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .lab-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            border-bottom: 2px solid var(--border-light);
+            padding-bottom: 10px;
+            margin-bottom: 14px;
+        }
+
+        .lab-title {
+            font-size: clamp(1.3rem, 2.5vw, 1.8rem);
+            font-weight: 900;
+            color: var(--primary);
+            letter-spacing: 0.4px;
+        }
+
+        .lab-sub {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .best-record-pill {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            background: #f1f5f9;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 6px 14px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #334155;
+        }
+        .best-record-pill strong {
+            color: var(--primary);
+            font-family: monospace;
+            font-size: 0.92rem;
+        }
+
+        /* 3カード構成 */
+        .setup-cards {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .setup-card {
+            background: #f8fafc;
+            border: 1.5px solid var(--border-light);
+            border-radius: 16px;
+            padding: 13px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+
+        .card-step {
+            font-size: 0.9rem;
+            font-weight: 900;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .step-num {
+            background: var(--primary);
+            color: #fff;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.76rem;
+            flex-shrink: 0;
+        }
+
+        .choice-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .choice-btn {
+            background: #ffffff;
+            border: 2px solid #cbd5e1;
+            border-radius: 12px;
+            padding: 9px 11px;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .choice-btn:hover { border-color: var(--primary); }
+        .choice-btn.active {
+            border-color: var(--primary);
+            background: #e0f2fe;
+            box-shadow: 0 2px 8px rgba(2, 132, 199, 0.18);
+        }
+
+        .choice-title {
+            font-size: 0.88rem;
+            font-weight: 800;
+            color: #0f172a;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 4px;
+        }
+        .choice-tag { font-size: 0.7rem; color: #0369a1; font-weight: 700; }
+        .choice-desc { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
+
+        /* 安全サポートのトグル行 */
+        .support-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #ffffff;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 8px 10px;
+            gap: 8px;
+        }
+        .support-info { flex: 1; }
+        .support-name { font-size: 0.82rem; font-weight: 800; color: #0f172a; }
+        .support-desc { font-size: 0.68rem; color: var(--text-muted); line-height: 1.3; }
+
+        .pill-toggle {
+            min-width: 60px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            border: none;
+            font-size: 0.76rem;
+            font-weight: 800;
+            cursor: pointer;
+            background: #cbd5e1;
+            color: #334155;
+            transition: background 0.15s;
+        }
+        .pill-toggle.on {
+            background: var(--emerald);
+            color: #ffffff;
+        }
+
+        /* CPU難易度5段階ボタン */
+        .diff-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+        }
+        .diff-btn {
+            padding: 7px 4px;
+            border-radius: 8px;
+            border: 1.5px solid #cbd5e1;
+            background: #fff;
+            font-size: 0.76rem;
+            font-weight: 900;
+            color: #334155;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.14s;
+        }
+        .diff-btn.active[data-val="EASY"]   { background: #10b981; border-color: #10b981; color: #fff; }
+        .diff-btn.active[data-val="NORMAL"] { background: #0284c7; border-color: #0284c7; color: #fff; }
+        .diff-btn.active[data-val="HARD"]   { background: #f59e0b; border-color: #f59e0b; color: #fff; }
+        .diff-btn.active[data-val="ONI"]    { background: #ef4444; border-color: #ef4444; color: #fff; }
+        .diff-btn.active[data-val="GOD"]    { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+        .diff-desc {
+            font-size: 0.7rem;
+            color: #475569;
+            margin-top: 4px;
+            min-height: 28px;
+            line-height: 1.3;
+        }
+
+        /* 耐久ライフ表示 */
+        .life-pill {
+            background: var(--hud-bg);
+            border: 1.5px solid rgba(239, 68, 68, 0.65);
+            border-radius: 10px;
+            padding: 5px 11px;
+            font-size: 0.82rem;
+            font-weight: 900;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* ゲームオーバーモーダル装飾 */
+        .gameover-modal {
+            max-width: 580px;
+            border: 3px solid #ef4444;
+        }
+        .gameover-title {
+            font-size: 1.85rem;
+            font-weight: 900;
+            color: #dc2626;
+            text-align: center;
+        }
+
+        .lab-footer {
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 2px solid var(--border-light);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .key-guide {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+            line-height: 1.55;
+        }
+        .key-guide kbd {
+            background: #e2e8f0;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            padding: 1px 6px;
+            font-family: monospace;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #0284c7, #10b981);
+            color: #fff;
+            border: none;
+            border-radius: 999px;
+            padding: 13px 38px;
+            font-size: 1.06rem;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 8px 20px rgba(2, 132, 199, 0.35);
+            transition: transform 0.12s;
+        }
+        .btn-primary:hover { transform: translateY(-2px); }
+
+        .btn-secondary {
+            background: #f1f5f9;
+            color: #0f172a;
+            border: 2px solid #cbd5e1;
+            border-radius: 999px;
+            padding: 11px 24px;
+            font-size: 0.92rem;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        /* =========================================================
+           走行中HUD
+           ========================================================= */
+        #hud {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            color: #fff;
+        }
+
+        .hud-top-left {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 6px;
+        }
+
+        .btn-back-title {
+            pointer-events: auto;
+            background: rgba(15, 23, 42, 0.88);
+            border: 2px solid #38bdf8;
+            color: #fff;
+            border-radius: 10px;
+            padding: 7px 14px;
+            font-size: 0.82rem;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            touch-action: manipulation;
+        }
+        .btn-back-title:active { background: #0284c7; }
+
+        .hud-status-card {
+            background: var(--hud-bg);
+            border: 1.5px solid rgba(56, 189, 248, 0.45);
+            border-radius: 12px;
+            padding: 7px 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .rank-big {
+            font-size: 1.55rem;
+            font-weight: 900;
+            color: #fbbf24;
+            font-family: monospace;
+            line-height: 1;
+        }
+        .lap-time-col { display: flex; flex-direction: column; gap: 1px; }
+        .lap-label { font-size: 0.84rem; font-weight: 900; color: #38bdf8; }
+        .time-label { font-size: 0.9rem; font-family: monospace; font-weight: 700; }
+
+        .hud-top-right {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+        }
+        .score-pill {
+            background: var(--hud-bg);
+            border: 1.5px solid rgba(16, 185, 129, 0.55);
+            border-radius: 12px;
+            padding: 5px 12px;
+            text-align: right;
+            min-width: 120px;
+        }
+        .score-cap { font-size: 0.64rem; color: #94a3b8; font-weight: 700; }
+        .score-num { font-size: 1.25rem; font-weight: 900; font-family: monospace; color: #6ee7b7; line-height: 1.1; }
+
+        #minimap {
+            width: 112px;
+            height: 112px;
+            background: var(--hud-bg);
+            border: 1.5px solid rgba(56, 189, 248, 0.45);
+            border-radius: 12px;
+        }
+
+        .hud-top-center {
+            position: fixed;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            width: min(300px, 42vw);
+        }
+
+        .item-slot {
+            background: var(--hud-bg);
+            border: 2px solid #f59e0b;
+            border-radius: 14px;
+            padding: 5px 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 124px;
+            justify-content: center;
+        }
+        .item-slot.has-item {
+            background: rgba(245, 158, 11, 0.28);
+            box-shadow: 0 0 14px rgba(245, 158, 11, 0.6);
+        }
+        .item-emoji { font-size: 1.45rem; line-height: 1; }
+        .item-name { font-size: 0.76rem; font-weight: 900; color: #fde68a; white-space: nowrap; }
+
+        .adas-badges {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .badge-pill {
+            font-size: 0.68rem;
+            font-weight: 900;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1.5px solid #38bdf8;
+            color: #bae6fd;
+            white-space: nowrap;
+        }
+        .badge-pill.warn { border-color: #ef4444; color: #fca5a5; }
+        .badge-pill.ok { border-color: #10b981; color: #6ee7b7; }
+
+        #score-popups {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+        }
+        .score-pop {
+            background: rgba(15, 23, 42, 0.88);
+            border-radius: 999px;
+            padding: 2px 11px;
+            font-size: 0.74rem;
+            font-weight: 800;
+            white-space: nowrap;
+            animation: popFade 1.2s ease-out forwards;
+        }
+        .score-pop.plus { color: #6ee7b7; border: 1px solid #10b981; }
+        .score-pop.minus { color: #fca5a5; border: 1px solid #ef4444; }
+        .score-pop.info { color: #bae6fd; border: 1px solid #38bdf8; }
+
+        @keyframes popFade {
+            0% { opacity: 0; transform: translateY(6px); }
+            15% { opacity: 1; transform: translateY(0); }
+            80% { opacity: 1; }
+            100% { opacity: 0; transform: translateY(-8px); }
+        }
+
+        #countdown-banner {
+            position: fixed;
+            top: 38%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: clamp(3.2rem, 9vw, 6rem);
+            font-weight: 900;
+            color: #fde047;
+            text-shadow: 0 5px 0 #b45309, 0 10px 24px rgba(0, 0, 0, 0.7);
+            pointer-events: none;
+            z-index: 25;
+        }
+
+        /* 下部中央メーター（デスクトップ・タブレット横でタッチボタンと干渉しない幅計算） */
+        .hud-bottom-center {
+            position: fixed;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: clamp(200px, calc(100vw - 440px), 340px);
+            background: var(--hud-bg);
+            border: 1.5px solid rgba(56, 189, 248, 0.45);
+            border-radius: 14px;
+            padding: 8px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .dash-top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 6px;
+        }
+        .speed-big { font-size: 1.6rem; font-weight: 900; font-family: monospace; line-height: 1; }
+        .speed-unit { font-size: 0.68rem; color: #94a3b8; margin-left: 2px; }
+        .brake-info { font-size: 0.72rem; color: #38bdf8; font-weight: 800; }
+
+        .meter-row { display: flex; flex-direction: column; gap: 2px; }
+        .meter-head { display: flex; justify-content: space-between; font-size: 0.68rem; font-weight: 800; }
+        .meter-track {
+            width: 100%;
+            height: 9px;
+            background: rgba(30, 41, 59, 0.95);
+            border-radius: 999px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .meter-fill { height: 100%; width: 100%; transition: width 0.08s linear; }
+        .meter-fill.regen-glow {
+            background: #34d399 !important;
+            box-shadow: 0 0 10px #34d399;
+        }
+
+        /* =========================================================
+           マルチタッチ＆親指スライド完全対応オンスクリーンボタン
+           ========================================================= */
+        #touch-controls {
+            position: fixed;
+            inset: 0;
+            z-index: 15;
+            pointer-events: none;
+            touch-action: none;
+        }
+
+        .touch-left {
+            position: fixed;
+            bottom: 14px;
+            left: 14px;
+            display: flex;
+            gap: 12px;
+            pointer-events: auto;
+            touch-action: none;
+        }
+
+        .touch-right {
+            position: fixed;
+            bottom: 14px;
+            right: 14px;
+            display: flex;
+            align-items: flex-end;
+            gap: 10px;
+            pointer-events: auto;
+            touch-action: none;
+        }
+
+        .t-btn {
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            background: rgba(15, 23, 42, 0.74);
+            border: 2.5px solid rgba(56, 189, 248, 0.85);
+            color: #ffffff;
+            font-size: 1.3rem;
+            font-weight: 900;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+            touch-action: none;
+            cursor: pointer;
+            transition: transform 0.06s, background 0.08s;
+        }
+        .t-btn span { font-size: 0.62rem; font-weight: 800; margin-top: 1px; pointer-events: none; }
+        .t-btn.pressed {
+            transform: scale(0.92);
+            background: #38bdf8;
+            color: #0f172a;
+        }
+
+        .t-btn.gas {
+            width: 74px;
+            height: 74px;
+            border-color: #10b981;
+            background: rgba(16, 185, 129, 0.30);
+        }
+        .t-btn.gas.pressed { background: #10b981; color: #fff; }
+
+        .t-btn.brake {
+            width: 64px;
+            height: 64px;
+            border-color: #ef4444;
+            background: rgba(239, 68, 68, 0.28);
+            font-size: 0.85rem;
+        }
+        .t-btn.brake.pressed { background: #ef4444; color: #fff; }
+
+        .t-btn.item {
+            width: 62px;
+            height: 62px;
+            border-color: #f59e0b;
+            background: rgba(245, 158, 11, 0.24);
+            font-size: 1.2rem;
+            opacity: 0.65;
+        }
+        .t-btn.item.ready {
+            opacity: 1;
+            background: rgba(245, 158, 11, 0.90);
+            color: #0f172a;
+            box-shadow: 0 0 18px rgba(245, 158, 11, 0.85);
+            border-color: #fff;
+        }
+        .t-btn.item.pressed { transform: scale(0.92); }
+
+        /* リザルト画面 */
+        .res-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 14px;
+            background: #f8fafc;
+            border: 1.5px solid var(--border-light);
+            border-radius: 16px;
+            padding: 14px 18px;
+            margin-bottom: 12px;
+        }
+        .grade-box {
+            width: 66px;
+            height: 66px;
+            border-radius: 16px;
+            background: linear-gradient(135deg, #f59e0b, #ea580c);
+            color: #fff;
+            font-size: 2.4rem;
+            font-weight: 900;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .res-stats { display: flex; gap: 22px; flex-wrap: wrap; }
+        .res-stat span { display: block; font-size: 0.74rem; color: var(--text-muted); font-weight: 700; }
+        .res-stat strong { font-size: 1.45rem; font-family: monospace; color: #0f172a; }
+        .new-badge {
+            display: inline-block;
+            background: #ef4444;
+            color: #fff;
+            font-size: 0.68rem;
+            font-weight: 900;
+            padding: 2px 8px;
+            border-radius: 999px;
+            margin-left: 4px;
+        }
+
+        .breakdown-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .bd-card {
+            background: #f8fafc;
+            border: 1.5px solid var(--border-light);
+            border-radius: 12px;
+            padding: 9px 8px;
+            text-align: center;
+        }
+        .bd-label { font-size: 0.72rem; color: var(--text-muted); font-weight: 700; }
+        .bd-val { font-size: 1.15rem; font-weight: 900; font-family: monospace; color: var(--primary); margin-top: 2px; }
+        .bd-sub { font-size: 0.66rem; color: #64748b; margin-top: 2px; }
+
+        .graph-box {
+            background: #0f172a;
+            border-radius: 14px;
+            padding: 10px 14px;
+            margin-bottom: 12px;
+            color: #fff;
+        }
+        .graph-head {
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 6px;
+            font-size: 0.74rem;
+            margin-bottom: 6px;
+        }
+        #result-graph { width: 100%; height: 150px; display: block; }
+
+        .advice-box {
+            background: #ecfdf5;
+            border: 1.5px solid #6ee7b7;
+            border-radius: 14px;
+            padding: 12px 16px;
+            margin-bottom: 14px;
+        }
+        .advice-box h4 { font-size: 0.88rem; color: #047857; margin-bottom: 5px; }
+        .advice-box ul { padding-left: 18px; font-size: 0.82rem; color: #064e3b; line-height: 1.58; }
+
+        /* タブレット・スマホ最適化 */
+        @media (max-width: 900px) {
+            .setup-cards { grid-template-columns: 1fr; }
+            .breakdown-grid { grid-template-columns: repeat(2, 1fr); }
+            .hud-bottom-center {
+                bottom: 96px;
+                width: min(300px, 84vw);
+            }
+            #minimap { width: 88px; height: 88px; }
+            .t-btn { width: 62px; height: 62px; font-size: 1.15rem; }
+            .t-btn.gas { width: 68px; height: 68px; }
+            .t-btn.brake { width: 60px; height: 60px; }
+            .t-btn.item { width: 58px; height: 58px; }
+        }
+
+        @media (max-width: 560px) {
+            .rank-big { font-size: 1.25rem; }
+            .hud-status-card { padding: 5px 9px; gap: 8px; }
+            .life-pill { padding: 4px 8px; font-size: 0.72rem; }
+            .score-pill { min-width: 96px; padding: 4px 9px; }
+            .score-num { font-size: 1.05rem; }
+            .item-slot { min-width: 104px; padding: 4px 10px; }
+            .hud-top-center { width: 38vw; }
+            .t-btn { width: 56px; height: 56px; font-size: 1rem; }
+            .t-btn.gas { width: 62px; height: 62px; }
+            .t-btn.brake { width: 54px; height: 54px; }
+            .t-btn.item { width: 52px; height: 52px; }
+            .touch-left { left: 10px; gap: 8px; }
+            .touch-right { right: 10px; gap: 7px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 3Dキャンバス -->
+    <div id="canvas-container"></div>
+    <!-- 衝突時の赤枠フラッシュ -->
+    <div id="hit-flash"></div>
+
+    <!-- =========================================================
+         1. タイトル／セッティング画面
+         ========================================================= -->
+    <div id="setup-screen" class="overlay">
+        <div class="lab-modal">
+            <div class="lab-header">
+                <div>
+                    <div class="lab-title">TECH-DRIVE LAB 3D</div>
+                    <div class="lab-sub">中学校3年 技術科：エネルギー変換・計測制御・安全技術 ドライビング実験</div>
+                </div>
+                <div class="best-record-pill">
+                    <span>🏆 <span id="best-diff-tag">普通</span> ハイスコア: <strong id="best-score-disp">---</strong></span>
+                    <span>⏱️ ベスト: <strong id="best-time-disp">--:--.--</strong></span>
+                </div>
+            </div>
+
+            <div class="setup-cards">
+                <!-- ① 車のタイプ -->
+                <div class="setup-card">
+                    <div class="card-step"><span class="step-num">1</span>車のタイプを選ぶ</div>
+                    <div class="choice-list" id="opt-car">
+                        <button class="choice-btn active" data-val="EV">
+                            <div class="choice-title">⚡ EV（電気自動車）<span class="choice-tag">加速◎ / 回生大</span></div>
+                            <div class="choice-desc">発進が速く、ブレーキやアクセルオフで<strong>回生発電</strong>できる。エネルギー切れに注意！</div>
+                        </button>
+                        <button class="choice-btn" data-val="HV">
+                            <div class="choice-title">🔋 HV（ハイブリッド）<span class="choice-tag">バランス◎ / 回生中</span></div>
+                            <div class="choice-desc">電気とガソリンを併用。エネルギー容量が大きく、回生発電もできる安定型。</div>
+                        </button>
+                        <button class="choice-btn" data-val="GAS">
+                            <div class="choice-title">⛽ ガソリン車<span class="choice-tag">最高速◎ / 回生なし</span></div>
+                            <div class="choice-desc">直線スピードが一番速い！ただしブレーキのエネルギーは熱で逃げる（回生なし）。</div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ② 天気・路面 -->
+                <div class="setup-card">
+                    <div class="card-step"><span class="step-num">2</span>天気・路面を選ぶ</div>
+                    <div class="choice-list" id="opt-weather">
+                        <button class="choice-btn active" data-val="SUNNY">
+                            <div class="choice-title">☀️ 晴れ（乾燥）<span class="choice-tag">摩擦：高</span></div>
+                            <div class="choice-desc">乾燥アスファルト。タイヤがしっかりグリップし、ブレーキも短い距離で止まれる。</div>
+                        </button>
+                        <button class="choice-btn" data-val="RAIN">
+                            <div class="choice-title">🌧️ 雨（ウェット）<span class="choice-tag">摩擦：中</span></div>
+                            <div class="choice-desc">濡れた路面で制動距離が伸びる。高速カーブでは少し外側に膨らみやすい。</div>
+                        </button>
+                        <button class="choice-btn" data-val="SNOW">
+                            <div class="choice-title">❄️ 雪（凍結）<span class="choice-tag">摩擦：低</span></div>
+                            <div class="choice-desc">制動距離がとても長くなる！早めの減速と安全サポート（ABS等）の違いを体感しよう。</div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ③ 安全サポート（デフォルトすべてOFF）＋CPU難易度 -->
+                <div class="setup-card">
+                    <div class="card-step"><span class="step-num">3</span>安全サポート（初期は全部OFF）</div>
+
+                    <div class="support-row">
+                        <div class="support-info">
+                            <div class="support-name">AEB（自動ブレーキ）</div>
+                            <div class="support-desc">前方の車・オイルに近づくと自動減速</div>
+                        </div>
+                        <button id="tog-aeb" class="pill-toggle">OFF</button>
+                    </div>
+
+                    <div class="support-row">
+                        <div class="support-info">
+                            <div class="support-name">LKA（車線キープ支援）</div>
+                            <div class="support-desc">コース端に近づくと中央へ優しく補正</div>
+                        </div>
+                        <button id="tog-lka" class="pill-toggle">OFF</button>
+                    </div>
+
+                    <div class="support-row">
+                        <div class="support-info">
+                            <div class="support-name">ABS（ロック防止）</div>
+                            <div class="support-desc">雨・雪の急ブレーキでもハンドルが効く</div>
+                        </div>
+                        <button id="tog-abs" class="pill-toggle">OFF</button>
+                    </div>
+
+                    <div style="margin-top:4px;">
+                        <div style="font-size:0.76rem;font-weight:800;color:#475569;margin-bottom:5px;">4. CPU難易度を選ぶ（3台・3周レース）</div>
+                        <div class="diff-grid" id="opt-diff">
+                            <button class="diff-btn" data-val="EASY">簡単</button>
+                            <button class="diff-btn active" data-val="NORMAL">普通</button>
+                            <button class="diff-btn" data-val="HARD">難しい</button>
+                            <button class="diff-btn" data-val="ONI">鬼</button>
+                            <button class="diff-btn" data-val="GOD">神</button>
+                        </div>
+                        <div id="diff-desc" class="diff-desc">適度な競争感で授業の導入にぴったり！</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lab-footer">
+                <div class="key-guide">
+                    <kbd>↑ / W</kbd> アクセル　<kbd>↓ / S / Shift</kbd> ブレーキ・バック　<kbd>← → / A D</kbd> ハンドル　<kbd>Space</kbd> アイテム　<kbd>Esc</kbd> タイトルへ<br>
+                    📱 マルチタッチ＆親指スライド対応（完全無音）／ <strong>3台・3周レース</strong> ／ ⚠️ 車や壁に<strong>4回衝突でゲームオーバー</strong>！
+                </div>
+                <button id="btn-start" class="btn-primary">レーススタート！ ▶</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         2. 走行中HUD
+         ========================================================= -->
+    <div id="hud" class="hidden">
+        <div class="hud-top-left">
+            <button id="btn-back-title" class="btn-back-title">← タイトルへ</button>
+            <div class="hud-status-card">
+                <div id="hud-rank" class="rank-big">1/3位</div>
+                <div class="lap-time-col">
+                    <div id="hud-lap" class="lap-label">LAP 1 / 3</div>
+                    <div id="hud-time" class="time-label">00:00.00</div>
+                </div>
+            </div>
+            <div class="life-pill">
+                <span>🛡️ 耐久:</span>
+                <span id="hud-hearts">❤️❤️❤️❤️</span>
+                <span id="hud-hits" style="color:#fca5a5;font-size:0.74rem;">(0/4)</span>
+            </div>
+        </div>
+
+        <div class="hud-top-center">
+            <div id="item-slot" class="item-slot">
+                <span id="hud-item-emoji" class="item-emoji">📦</span>
+                <span id="hud-item-name" class="item-name">アイテムなし</span>
+            </div>
+            <div id="adas-badges" class="adas-badges"></div>
+            <div id="score-popups"></div>
+        </div>
+
+        <div class="hud-top-right">
+            <div class="score-pill">
+                <div class="score-cap">SCORE</div>
+                <div id="hud-score" class="score-num">1000</div>
+            </div>
+            <canvas id="minimap" width="128" height="128"></canvas>
+        </div>
+
+        <div id="countdown-banner" class="hidden">3</div>
+
+        <div class="hud-bottom-center">
+            <div class="dash-top-row">
+                <div>
+                    <span id="hud-speed" class="speed-big">0</span><span class="speed-unit">km/h</span>
+                </div>
+                <div id="hud-brake-dist" class="brake-info">制動距離 0m</div>
+            </div>
+
+            <div class="meter-row">
+                <div class="meter-head">
+                    <span id="hud-energy-lbl">⚡ エネルギー残量</span>
+                    <span id="hud-energy-pct">100%</span>
+                </div>
+                <div class="meter-track"><div id="bar-energy" class="meter-fill" style="background:#10b981;"></div></div>
+            </div>
+
+            <div class="meter-row">
+                <div class="meter-head">
+                    <span>カーブ遠心力</span>
+                    <span id="hud-g-txt" style="color:#38bdf8;">安全</span>
+                </div>
+                <div class="meter-track"><div id="bar-g" class="meter-fill" style="background:#38bdf8;width:0%;"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- マルチタッチ＆親指スライド対応ボタン -->
+    <div id="touch-controls" class="hidden">
+        <div class="touch-left">
+            <button class="t-btn" id="t-left" data-action="left">◀<span>左</span></button>
+            <button class="t-btn" id="t-right" data-action="right">▶<span>右</span></button>
+        </div>
+        <div class="touch-right">
+            <button class="t-btn item" id="t-item" data-action="item">⚡<span>ITEM</span></button>
+            <button class="t-btn brake" id="t-brake" data-action="down">BRK<span>バック</span></button>
+            <button class="t-btn gas" id="t-gas" data-action="up">GO<span>アクセル</span></button>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         3. リザルト画面（授業の振り返りレポート）
+         ========================================================= -->
+    <div id="result-screen" class="overlay hidden">
+        <div class="lab-modal">
+            <div class="lab-header">
+                <div>
+                    <div class="lab-title">振り返りレポート（走行結果）</div>
+                    <div id="res-config-line" class="lab-sub"></div>
+                </div>
+                <div class="best-record-pill">
+                    <span>🏆 ハイスコア: <strong id="res-best-score">---</strong></span>
+                    <span>⏱️ ベスト: <strong id="res-best-time">--:--.--</strong></span>
+                </div>
+            </div>
+
+            <div class="res-top">
+                <div style="display:flex;align-items:center;gap:14px;">
+                    <div id="res-grade" class="grade-box">S</div>
+                    <div>
+                        <div style="font-size:0.74rem;color:var(--text-muted);font-weight:700;">総合評価</div>
+                        <div id="res-rank-text" style="font-size:1.35rem;font-weight:900;color:#0f172a;">1位 / 3台</div>
+                    </div>
+                </div>
+                <div class="res-stats">
+                    <div class="res-stat">
+                        <span>ゴールタイム <em id="badge-new-time" class="new-badge hidden">NEW RECORD!</em></span>
+                        <strong id="res-time">00:00.00</strong>
+                    </div>
+                    <div class="res-stat">
+                        <span>総合スコア <em id="badge-new-score" class="new-badge hidden">NEW RECORD!</em></span>
+                        <strong id="res-total-score" style="color:var(--primary);">0</strong>
+                    </div>
+                </div>
+            </div>
+
+            <div class="breakdown-grid">
+                <div class="bd-card">
+                    <div class="bd-label">⏱️ タイム</div>
+                    <div id="bd-time" class="bd-val">+0</div>
+                    <div class="bd-sub">ゴール速さ</div>
+                </div>
+                <div class="bd-card">
+                    <div class="bd-label">⚡ エコ・回生</div>
+                    <div id="bd-eco" class="bd-val">+0</div>
+                    <div id="bd-eco-sub" class="bd-sub">残量 / 回生</div>
+                </div>
+                <div class="bd-card">
+                    <div class="bd-label">🛡️ 安全運転</div>
+                    <div id="bd-safe" class="bd-val">+0</div>
+                    <div id="bd-safe-sub" class="bd-sub">接触 / AEB</div>
+                </div>
+                <div class="bd-card">
+                    <div class="bd-label">🏆 順位ボーナス</div>
+                    <div id="bd-rank" class="bd-val">+0</div>
+                    <div id="bd-rank-sub" class="bd-sub">1位</div>
+                </div>
+            </div>
+
+            <div class="graph-box">
+                <div class="graph-head">
+                    <span style="font-weight:800;">📊 走行データグラフ（横軸：経過時間）</span>
+                    <span><span style="color:#38bdf8;">■ 速度 (0〜180km/h)</span>　<span style="color:#34d399;">■ エネルギー残量 (0〜100%)</span></span>
+                </div>
+                <canvas id="result-graph" width="900" height="150"></canvas>
+            </div>
+
+            <div class="advice-box">
+                <h4>💡 技術の振り返りコメント</h4>
+                <ul id="res-advice-list"></ul>
+            </div>
+
+            <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;">
+                <button id="btn-retry-same" class="btn-primary">同じ設定でもう一度走る</button>
+                <button id="btn-retry-setup" class="btn-secondary">設定を変えて再挑戦（タイトルへ）</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         4. ゲームオーバー画面（4回衝突）
+         ========================================================= -->
+    <div id="gameover-screen" class="overlay hidden">
+        <div class="lab-modal gameover-modal">
+            <div class="gameover-title">💥 GAME OVER（走行不能）</div>
+            <p style="text-align:center;font-size:0.95rem;font-weight:800;color:#991b1b;margin:8px 0 14px;">
+                車や壁に4回衝突しました！安全運転を意識して再挑戦しよう。
+            </p>
+            <div class="res-top" style="justify-content:space-around;">
+                <div class="res-stat"><span>到達ラップ</span><strong id="go-lap">LAP 1 / 3</strong></div>
+                <div class="res-stat"><span>走行タイム</span><strong id="go-time">00:00.00</strong></div>
+                <div class="res-stat"><span>現在スコア</span><strong id="go-score">0</strong></div>
+            </div>
+            <div class="advice-box" style="background:#fef2f2;border-color:#fca5a5;">
+                <h4 style="color:#b91c1c;">🛡️ 安全運転＆ADAS活用のアドバイス</h4>
+                <ul id="go-advice-list" style="color:#7f1d1d;"></ul>
+            </div>
+            <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
+                <button id="btn-go-retry" class="btn-primary">同じ設定でもう一度</button>
+                <button id="btn-go-title" class="btn-secondary">タイトルへ戻る</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /**
+     * =========================================================================
+     * TECH-DRIVE LAB 3D（最終安定・完全版）
+     * - 完全無音 / Y=0フラットコース / 240点全点探索 / 揺れゼロカメラ
+     * - 3台・3周レース / CPU 5段階（鬼＝激ムズ、神＝理不尽レベル）
+     * - 安全サポート（AEB・LKA・ABS）初期値すべてOFF
+     * - 車・壁への4回衝突でゲームオーバー（1.3秒無敵点滅＋赤枠フラッシュ）
+     * - マルチタッチ＆親指スライド対応 / GPUメモリ完全解放処理
+     * =========================================================================
+     */
+
+    // -------------------------------------------------------------------------
+    // 1. 定数・車種・天候・難易度・アイテム定義
+    // -------------------------------------------------------------------------
+    const TRACK_POINTS = 240;
+    const HALF_WIDTH = 13.0;           // コース幅26m（広々設計）
+    const WALL_LIMIT = HALF_WIDTH - 1.25;
+    const CAR_RADIUS = 1.35;
+    const GRAVITY = 9.8;
+    const TOTAL_LAPS = 3;
+    const MAX_COLLISIONS = 4;
+
+    const CAR_SPECS = {
+        EV:  { name: 'EV（電気自動車）',   short: 'EV号',  color: 0x0ea5e9, maxSpd: 45.0, accel: 28.0, cap: 100, drain: 1.48, regen: 1.0  },
+        HV:  { name: 'HV（ハイブリッド）', short: 'HV号',  color: 0x10b981, maxSpd: 46.5, accel: 24.5, cap: 120, drain: 1.32, regen: 0.55 },
+        GAS: { name: 'ガソリン車',         short: 'GAS号', color: 0xef4444, maxSpd: 48.5, accel: 22.0, cap: 115, drain: 1.38, regen: 0.0  }
+    };
+
+    const WEATHERS = {
+        SUNNY: { name: '晴れ（乾燥）',   mu: 1.00, sky: 0x7dd3fc, fog: 0xbae6fd, ground: 0x4ade80, road: '#334155' },
+        RAIN:  { name: '雨（ウェット）', mu: 0.72, sky: 0x64748b, fog: 0x94a3b8, ground: 0x15803d, road: '#1e293b' },
+        SNOW:  { name: '雪（凍結）',     mu: 0.48, sky: 0xcbd5e1, fog: 0xe2e8f0, ground: 0xf1f5f9, road: '#475569' }
+    };
+
+    // CPU難易度5段階（鬼は激ムズ、神は理不尽レベル）
+    const DIFFICULTIES = {
+        EASY: {
+            label: '簡単',
+            desc: 'CPUはゆっくり安全運転。初めて操作する人にぴったり！',
+            speedMin: 0.74, speedMax: 0.80, accelMult: 0.85,
+            cornerSlow: 0.65, apexCut: 0.0, wander: 3.4,
+            drainMult: 1.0, turboChance: 0.40, autoNitroInterval: 0,
+            catchupBoost: 0.0, oilAvoid: false, oilResist: 1.0
+        },
+        NORMAL: {
+            label: '普通',
+            desc: '適度な競争感で授業の導入にぴったり！',
+            speedMin: 0.86, speedMax: 0.92, accelMult: 1.00,
+            cornerSlow: 0.45, apexCut: 0.25, wander: 2.2,
+            drainMult: 0.85, turboChance: 0.55, autoNitroInterval: 0,
+            catchupBoost: 0.03, oilAvoid: false, oilResist: 1.0
+        },
+        HARD: {
+            label: '難しい',
+            desc: '手ごわいライバル！回生とターボを活用して勝負しよう。',
+            speedMin: 0.96, speedMax: 1.01, accelMult: 1.15,
+            cornerSlow: 0.28, apexCut: 0.55, wander: 1.2,
+            drainMult: 0.55, turboChance: 0.70, autoNitroInterval: 16.0,
+            catchupBoost: 0.05, oilAvoid: false, oilResist: 0.85
+        },
+        ONI: {
+            label: '鬼',
+            desc: '🔥激ムズ！最短イン攻め＋高速ターボ。ノーミスでギリギリ勝てるか！？',
+            speedMin: 1.04, speedMax: 1.09, accelMult: 1.38,
+            cornerSlow: 0.10, apexCut: 0.85, wander: 0.4,
+            drainMult: 0.0, turboChance: 0.88, autoNitroInterval: 9.5,
+            catchupBoost: 0.08, oilAvoid: true, oilResist: 0.55
+        },
+        GOD: {
+            label: '神',
+            desc: '👑理不尽レベル！減速ゼロの完璧ライン＋神ニトロ連発＋オイルほぼ無効！',
+            speedMin: 1.16, speedMax: 1.23, accelMult: 1.85,
+            cornerSlow: 0.0, apexCut: 1.0, wander: 0.0,
+            drainMult: 0.0, turboChance: 0.98, autoNitroInterval: 5.5,
+            catchupBoost: 0.14, oilAvoid: true, oilResist: 0.15
+        }
+    };
+
+    const ITEMS = {
+        TURBO: { id: 'TURBO', name: 'ターボ', emoji: '⚡' },
+        OIL:   { id: 'OIL',   name: 'オイル', emoji: '🛢️' }
+    };
+
+    // -------------------------------------------------------------------------
+    // 2. ゲーム設定・状態・入力管理
+    // -------------------------------------------------------------------------
+    const cfg = {
+        car: 'EV',
+        weather: 'SUNNY',
+        aeb: false,   // 初期値すべてOFF
+        lka: false,
+        abs: false,
+        diff: 'NORMAL'
+    };
+
+    let scene, camera, renderer, worldGroup = null;
+    let trackSamples = [];
+    let minimapBounds = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
+
+    let cars = [];
+    let playerCar = null;
+    let itemBoxes = [];
+    let chargeZones = [];
+    let oilSlicks = [];
+
+    let gameState = 'TITLE'; // TITLE, COUNTDOWN, RACING, FINISHED, GAMEOVER
+    let raceTime = 0;
+    let telemetry = [];
+    let telemetryTimer = 0;
+    let titleAngle = 0;
+
+    // タイマー管理（重複発火防止）
+    let countdownTimers = [];
+    let flashTimer = null;
+
+    // 入力状態（キーボード＆マルチタッチ親指スライド両対応）
+    const keyInput = { up: false, down: false, left: false, right: false };
+    const touchInput = { up: false, down: false, left: false, right: false };
+    const pointerPositions = new Map(); // pointerId -> { x, y }
+    let itemTriggerQueued = false;
+
+    const minimapCanvas = document.getElementById('minimap');
+    const minimapCtx = minimapCanvas.getContext('2d');
+
+    // -------------------------------------------------------------------------
+    // 3. ユーティリティ関数（角度・時間・記録保存・GPUリソース解放）
+    // -------------------------------------------------------------------------
+    function normalizeAngle(a) {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+    }
+
+    function lerpAngle(a, b, t) {
+        return a + normalizeAngle(b - a) * t;
+    }
+
+    function formatTime(sec) {
+        const safe = Math.max(0, sec || 0);
+        const m = Math.floor(safe / 60);
+        const s = Math.floor(safe % 60);
+        const ms = Math.floor((safe % 1) * 100);
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+    }
+
+    function getBestStorageKey(diffKey) {
+        return `tech_drive_lab_best_v3_${diffKey}`;
+    }
+
+    function loadBestRecord(diffKey) {
+        try {
+            const raw = localStorage.getItem(getBestStorageKey(diffKey));
+            if (!raw) return { bestScore: 0, bestTime: Infinity };
+            const parsed = JSON.parse(raw);
+            return {
+                bestScore: Number(parsed.bestScore) || 0,
+                bestTime: parsed.bestTime ? Number(parsed.bestTime) : Infinity
+            };
+        } catch (e) {
+            return { bestScore: 0, bestTime: Infinity };
+        }
+    }
+
+    function saveBestRecord(diffKey, score, timeSec) {
+        const cur = loadBestRecord(diffKey);
+        const isNewScore = score > cur.bestScore;
+        const isNewTime = timeSec < cur.bestTime;
+        const next = {
+            bestScore: isNewScore ? score : cur.bestScore,
+            bestTime: isNewTime ? timeSec : cur.bestTime
+        };
+        try {
+            localStorage.setItem(getBestStorageKey(diffKey), JSON.stringify(next));
+        } catch (e) {
+            // iframe / プライベートモード等では無視
+        }
+        return { isNewScore, isNewTime, record: next };
+    }
+
+    function refreshBestDisplay() {
+        const rec = loadBestRecord(cfg.diff);
+        document.getElementById('best-diff-tag').textContent = DIFFICULTIES[cfg.diff].label;
+        document.getElementById('best-score-disp').textContent = rec.bestScore > 0 ? `${rec.bestScore} pt` : '---';
+        document.getElementById('best-time-disp').textContent = rec.bestTime < Infinity ? formatTime(rec.bestTime) : '--:--.--';
+    }
+
+    // 連続プレイ時のGPUメモリリーク防止（ジオメトリ・マテリアル・テクスチャを完全破棄）
+    function disposeGroup(group) {
+        if (!group) return;
+        const geometries = new Set();
+        const materials = new Set();
+        const textures = new Set();
+
+        group.traverse(obj => {
+            if (obj.geometry) geometries.add(obj.geometry);
+            if (obj.material) {
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                mats.forEach(m => {
+                    materials.add(m);
+                    if (m.map) textures.add(m.map);
+                });
+            }
+        });
+
+        textures.forEach(t => t.dispose());
+        materials.forEach(m => m.dispose());
+        geometries.forEach(g => g.dispose());
+    }
+
+    function clearAllTimers() {
+        countdownTimers.forEach(id => clearTimeout(id));
+        countdownTimers = [];
+        if (flashTimer) {
+            clearTimeout(flashTimer);
+            flashTimer = null;
+        }
+        document.getElementById('hit-flash').classList.remove('active');
+    }
+
+    function resetAllInputs() {
+        keyInput.up = keyInput.down = keyInput.left = keyInput.right = false;
+        touchInput.up = touchInput.down = touchInput.left = touchInput.right = false;
+        itemTriggerQueued = false;
+        pointerPositions.clear();
+        document.querySelectorAll('#touch-controls .t-btn').forEach(btn => btn.classList.remove('pressed'));
+    }
+
+    function triggerHitFlash() {
+        const el = document.getElementById('hit-flash');
+        el.classList.add('active');
+        if (flashTimer) clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => {
+            el.classList.remove('active');
+            flashTimer = null;
+        }, 220);
+    }
+
+    function addScorePopup(text, type = 'info') {
+        const wrap = document.getElementById('score-popups');
+        if (!wrap) return;
+        const div = document.createElement('div');
+        div.className = `score-pop ${type}`;
+        div.textContent = text;
+        wrap.appendChild(div);
+        while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
+        setTimeout(() => {
+            if (div.parentNode) div.parentNode.removeChild(div);
+        }, 1250);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Three.js 初期化＆プロシージャルテクスチャ
+    // -------------------------------------------------------------------------
+    function initThree() {
+        const container = document.getElementById('canvas-container');
+        scene = new THREE.Scene();
+
+        camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 750);
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        container.appendChild(renderer.domElement);
+
+        const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 0.85);
+        scene.add(hemi);
+
+        const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+        sun.position.set(110, 160, 90);
+        scene.add(sun);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    }
+
+    function makeRoadTex(roadHex) {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = roadHex;
+        ctx.fillRect(0, 0, 256, 256);
+
+        // 路面テクスチャの軽い粒感
+        for (let i = 0; i < 650; i++) {
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)';
+            ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+        }
+
+        // 外側の白線
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(8, 0, 8, 256);
+        ctx.fillRect(240, 0, 8, 256);
+
+        // 中央破線
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.fillRect(124, 18, 8, 108);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(1, 56);
+        return tex;
+    }
+
+    function makeCheckerTex() {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 64;
+        const ctx = c.getContext('2d');
+        for (let y = 0; y < 4; y++) {
+            for (let x = 0; x < 16; x++) {
+                ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#0f172a';
+                ctx.fillRect(x * 16, y * 16, 16, 16);
+            }
+        }
+        return new THREE.CanvasTexture(c);
+    }
+
+    function makeItemBoxTex() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, 128, 128);
+        g.addColorStop(0, '#f59e0b');
+        g.addColorStop(1, '#ea580c');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(5, 5, 118, 118);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 76px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', 64, 68);
+        return new THREE.CanvasTexture(c);
+    }
+
+    function makeChargeTex() {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#065f46';
+        ctx.fillRect(0, 0, 128, 256);
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(6, 6, 116, 244);
+        ctx.fillStyle = '#6ee7b7';
+        for (let y = 26; y < 230; y += 72) {
+            ctx.beginPath();
+            ctx.moveTo(64, y);
+            ctx.lineTo(106, y + 40);
+            ctx.lineTo(86, y + 40);
+            ctx.lineTo(64, y + 18);
+            ctx.lineTo(42, y + 40);
+            ctx.lineTo(22, y + 40);
+            ctx.closePath();
+            ctx.fill();
+        }
+        return new THREE.CanvasTexture(c);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. 完全フラット(Y=0)・広々コース生成＆240点全点探索
+    // -------------------------------------------------------------------------
+    function buildWorld() {
+        if (worldGroup) {
+            scene.remove(worldGroup);
+            disposeGroup(worldGroup);
+        }
+        worldGroup = new THREE.Group();
+        scene.add(worldGroup);
+
+        itemBoxes = [];
+        chargeZones = [];
+        oilSlicks = [];
+
+        const wCfg = WEATHERS[cfg.weather];
+        scene.background = new THREE.Color(wCfg.sky);
+        scene.fog = new THREE.FogExp2(wCfg.fog, 0.0018);
+
+        // Y=0完全フラットな見通しの良いサーキット
+        const ctrlPts = [
+            new THREE.Vector3(0, 0, 0),
+            new THREE.Vector3(0, 0, 105),
+            new THREE.Vector3(48, 0, 175),
+            new THREE.Vector3(135, 0, 175),
+            new THREE.Vector3(188, 0, 110),
+            new THREE.Vector3(172, 0, 28),
+            new THREE.Vector3(105, 0, -18),
+            new THREE.Vector3(145, 0, -105),
+            new THREE.Vector3(88, 0, -168),
+            new THREE.Vector3(8, 0, -142),
+            new THREE.Vector3(-12, 0, -72)
+        ];
+        const curve = new THREE.CatmullRomCurve3(ctrlPts, true, 'catmullrom', 0.5);
+
+        // 240点サンプリング＋曲率計算（鬼・神CPUのイン攻め用）
+        trackSamples = [];
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (let i = 0; i < TRACK_POINTS; i++) {
+            const t = i / TRACK_POINTS;
+            const pos = curve.getPointAt(t);
+            pos.y = 0;
+            const tangent = curve.getTangentAt(t);
+            tangent.y = 0;
+            tangent.normalize();
+            // 右手系: right = tangent × up = (-tangent.z, 0, tangent.x)
+            const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+            trackSamples.push({ idx: i, t, pos, tangent, right, curveSign: 0, curvature: 0 });
+            if (pos.x < minX) minX = pos.x;
+            if (pos.x > maxX) maxX = pos.x;
+            if (pos.z < minZ) minZ = pos.z;
+            if (pos.z > maxZ) maxZ = pos.z;
+        }
+        // 各点の曲率（左カーブ: dYaw > 0 -> イン側 lat < 0 / 右カーブ: dYaw < 0 -> イン側 lat > 0）
+        for (let i = 0; i < TRACK_POINTS; i++) {
+            const prev = trackSamples[(i - 4 + TRACK_POINTS) % TRACK_POINTS];
+            const next = trackSamples[(i + 4) % TRACK_POINTS];
+            const a1 = Math.atan2(prev.tangent.x, prev.tangent.z);
+            const a2 = Math.atan2(next.tangent.x, next.tangent.z);
+            const dYaw = normalizeAngle(a2 - a1);
+            trackSamples[i].curvature = Math.abs(dYaw);
+            trackSamples[i].curveSign = dYaw > 0.04 ? -1 : (dYaw < -0.04 ? 1 : 0);
+        }
+        minimapBounds = { minX: minX - 24, maxX: maxX + 24, minZ: minZ - 24, maxZ: maxZ + 24 };
+
+        // 地面
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(1400, 1400),
+            new THREE.MeshLambertMaterial({ color: wCfg.ground })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.15;
+        worldGroup.add(ground);
+
+        // 路面リボン
+        const roadPos = [], roadUv = [], roadIdx = [];
+        for (let i = 0; i <= TRACK_POINTS; i++) {
+            const s = trackSamples[i % TRACK_POINTS];
+            const pL = s.pos.clone().addScaledVector(s.right, -HALF_WIDTH);
+            const pR = s.pos.clone().addScaledVector(s.right, HALF_WIDTH);
+            roadPos.push(pL.x, 0.01, pL.z, pR.x, 0.01, pR.z);
+            roadUv.push(0, i / TRACK_POINTS, 1, i / TRACK_POINTS);
+            if (i < TRACK_POINTS) {
+                const b = i * 2;
+                roadIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+            }
+        }
+        const roadGeo = new THREE.BufferGeometry();
+        roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
+        roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
+        roadGeo.setIndex(roadIdx);
+        roadGeo.computeVertexNormals();
+        worldGroup.add(new THREE.Mesh(roadGeo, new THREE.MeshLambertMaterial({
+            map: makeRoadTex(wCfg.road), side: THREE.DoubleSide
+        })));
+
+        // 左右ガードレール
+        const wallMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide });
+        [-1, 1].forEach(side => {
+            const wPos = [], wIdx = [];
+            for (let i = 0; i <= TRACK_POINTS; i++) {
+                const s = trackSamples[i % TRACK_POINTS];
+                const p = s.pos.clone().addScaledVector(s.right, side * (HALF_WIDTH + 0.3));
+                wPos.push(p.x, 0, p.z, p.x, 1.45, p.z);
+                if (i < TRACK_POINTS) {
+                    const b = i * 2;
+                    wIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(wPos, 3));
+            geo.setIndex(wIdx);
+            geo.computeVertexNormals();
+            worldGroup.add(new THREE.Mesh(geo, wallMat));
+        });
+
+        // スタートゲート＆チェッカーライン
+        const s0 = trackSamples[0];
+        const checkerTex = makeCheckerTex();
+        const gateGroup = new THREE.Group();
+        gateGroup.position.copy(s0.pos);
+        gateGroup.rotation.y = Math.atan2(s0.tangent.x, s0.tangent.z);
+
+        const checker = new THREE.Mesh(
+            new THREE.PlaneGeometry(HALF_WIDTH * 2, 4.4),
+            new THREE.MeshBasicMaterial({ map: checkerTex, side: THREE.DoubleSide })
+        );
+        checker.rotation.x = -Math.PI / 2;
+        checker.position.y = 0.04;
+        gateGroup.add(checker);
+
+        const pillarMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 10, 1.5), pillarMat);
+        pL.position.set(-HALF_WIDTH - 1.0, 5, 0);
+        const pR = new THREE.Mesh(new THREE.BoxGeometry(1.5, 10, 1.5), pillarMat);
+        pR.position.set(HALF_WIDTH + 1.0, 5, 0);
+        const arch = new THREE.Mesh(
+            new THREE.BoxGeometry(HALF_WIDTH * 2 + 3.5, 2.0, 1.6),
+            new THREE.MeshBasicMaterial({ map: checkerTex })
+        );
+        arch.position.set(0, 9.6, 0);
+        gateGroup.add(pL, pR, arch);
+        worldGroup.add(gateGroup);
+
+        // チャージレーン（3か所：エネルギー回復）
+        const chargeTex = makeChargeTex();
+        const chargeMat = new THREE.MeshBasicMaterial({ map: chargeTex, side: THREE.DoubleSide });
+        const chargeGeo = new THREE.PlaneGeometry(6.8, 16);
+        [0.24, 0.56, 0.84].forEach(t => {
+            const s = getSampleByT(t);
+            const pad = new THREE.Mesh(chargeGeo, chargeMat);
+            pad.position.set(s.pos.x, 0.04, s.pos.z);
+            pad.rotation.order = 'YXZ';
+            pad.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+            pad.rotation.x = -Math.PI / 2;
+            worldGroup.add(pad);
+            chargeZones.push({ pos: s.pos.clone(), radius: 7.5 });
+        });
+
+        // アイテムボックス（4か所×3個：ターボまたはオイルのみ）
+        const boxTex = makeItemBoxTex();
+        const boxGeo = new THREE.BoxGeometry(2.1, 2.1, 2.1);
+        const boxMat = new THREE.MeshPhongMaterial({ map: boxTex, shininess: 60 });
+        [0.14, 0.39, 0.67, 0.91].forEach(t => {
+            const s = getSampleByT(t);
+            [-5.6, 0, 5.6].forEach(lat => {
+                const mesh = new THREE.Mesh(boxGeo, boxMat);
+                const pos = s.pos.clone().addScaledVector(s.right, lat);
+                mesh.position.set(pos.x, 1.4, pos.z);
+                worldGroup.add(mesh);
+                itemBoxes.push({ mesh, pos: new THREE.Vector3(pos.x, 0, pos.z), active: true, respawn: 0 });
+            });
+        });
+
+        // 軽量な木（景観・スピード感の目印）
+        const trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 3.2, 6);
+        const trunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+        const leafGeo = new THREE.ConeGeometry(3.2, 7.0, 6);
+        const leafMat = new THREE.MeshLambertMaterial({ color: cfg.weather === 'SNOW' ? 0xe2e8f0 : 0x15803d });
+
+        for (let i = 0; i < 42; i++) {
+            const s = trackSamples[(i * 5 + 3) % TRACK_POINTS];
+            const side = i % 2 === 0 ? 1 : -1;
+            const dist = HALF_WIDTH + 9 + (i % 5) * 6;
+            const p = s.pos.clone().addScaledVector(s.right, side * dist);
+            const tree = new THREE.Group();
+            const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.y = 1.6;
+            const lf = new THREE.Mesh(leafGeo, leafMat); lf.position.y = 5.8;
+            tree.add(tr, lf);
+            tree.position.set(p.x, 0, p.z);
+            worldGroup.add(tree);
+        }
+    }
+
+    function getSampleByT(t) {
+        const wrapped = ((t % 1) + 1) % 1;
+        return trackSamples[Math.floor(wrapped * TRACK_POINTS) % TRACK_POINTS];
+    }
+
+    // 毎フレーム240点全点探索（ワープ・見失い絶対防止）
+    function findNearestSample(x, z) {
+        let bestIdx = 0;
+        let bestDistSq = Infinity;
+        for (let i = 0; i < TRACK_POINTS; i++) {
+            const p = trackSamples[i].pos;
+            const dx = x - p.x;
+            const dz = z - p.z;
+            const dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestIdx = i;
+            }
+        }
+        return trackSamples[bestIdx];
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. 車両クラス（物理・安全支援ADAS・5段階CPU AI・衝突耐久）
+    // -------------------------------------------------------------------------
+    class Car {
+        constructor(typeKey, isPlayer, gridIndex) {
+            this.typeKey = typeKey;
+            this.spec = CAR_SPECS[typeKey];
+            this.isPlayer = isPlayer;
+            this.gridIndex = gridIndex;
+
+            this.mesh = new THREE.Group();
+            this.bodyGroup = new THREE.Group();
+            this.mesh.add(this.bodyGroup);
+            this.frontWheels = [];
+            this.allWheels = [];
+            this.brakeGuideMesh = null;
+            this.aebConeMesh = null;
+            this.flameMesh = null;
+            this.buildModel();
+
+            // 物理状態
+            this.pos = new THREE.Vector3();
+            this.yaw = 0;
+            this.speed = 0;
+            this.steerVisual = 0;
+            this.rollVisual = 0;
+
+            // エネルギー＆アイテム＆状態異常
+            this.energy = this.spec.cap;
+            this.regenTotal = 0;
+            this.isRegen = false;
+            this.chargePopupCooldown = 0;
+            this.item = null;
+            this.turboTimer = 0;
+            this.oilSlipTimer = 0;
+
+            // 衝突・耐久・無敵クールダウン
+            this.collisions = 0;
+            this.invulnTimer = 0;
+
+            // 進捗・ラップ管理（4セクター通過チェック）
+            this.sampleIdx = 0;
+            this.trackT = 0;
+            this.lateralOffset = 0;
+            this.lap = 1;
+            this.passed = [false, false, false, false];
+            this.finished = false;
+            this.finishTime = 0;
+            this.rank = 1;
+
+            // スコア・ADAS計測
+            this.bonusScore = 0;
+            this.aebCount = 0;
+            this.gripRatio = 0;
+            this.stopDist = 0;
+            this.aebActive = false;
+            this.wasAebActive = false;
+            this.lkaActive = false;
+            this.absLocking = false;
+
+            // CPU AI用パラメータ
+            const dCfg = DIFFICULTIES[cfg.diff];
+            const ratio = gridIndex === 1 ? 0.35 : 0.92;
+            this.aiSpeedMult = dCfg.speedMin + (dCfg.speedMax - dCfg.speedMin) * ratio;
+            this.aiWanderOffset = (gridIndex === 1 ? -1 : 1) * dCfg.wander * 0.6;
+            this.aiWanderTimer = 1.5 + Math.random() * 2.0;
+            this.aiItemTimer = 1.2 + Math.random() * 1.5;
+            this.aiAutoNitroTimer = dCfg.autoNitroInterval > 0
+                ? dCfg.autoNitroInterval * (0.45 + Math.random() * 0.45)
+                : 9999;
+
+            this.placeOnGrid(gridIndex);
+        }
+
+        buildModel() {
+            const bodyMat = new THREE.MeshPhongMaterial({ color: this.spec.color, shininess: 85 });
+            const cabinMat = new THREE.MeshPhongMaterial({ color: 0x0f172a, shininess: 110 });
+            const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const redMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+            // 車体本体（+Zが正面）
+            const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.65, 3.8), bodyMat);
+            chassis.position.set(0, 0.62, 0);
+            this.bodyGroup.add(chassis);
+
+            // キャビン
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.62, 1.85), cabinMat);
+            cabin.position.set(0, 1.18, -0.2);
+            this.bodyGroup.add(cabin);
+
+            // ヘッドライト（+Z）＆テールランプ（-Z）
+            [-0.65, 0.65].forEach(x => {
+                const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.1), whiteMat);
+                hl.position.set(x, 0.68, 1.92);
+                this.bodyGroup.add(hl);
+                const tl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.1), redMat);
+                tl.position.set(x, 0.68, -1.92);
+                this.bodyGroup.add(tl);
+            });
+
+            // ターボ炎（後面 -Z）
+            const flame = new THREE.Mesh(
+                new THREE.ConeGeometry(0.36, 1.5, 8),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+            );
+            flame.rotation.x = -Math.PI / 2;
+            flame.position.set(0, 0.58, -2.6);
+            flame.visible = false;
+            this.flameMesh = flame;
+            this.bodyGroup.add(flame);
+
+            // タイヤ4本（ジオメトリ側を事前にX軸向きへ回転して回転軸ブレを完全に防止）
+            const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.36, 12);
+            wheelGeo.rotateZ(Math.PI / 2);
+            const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
+            const coords = [
+                [-1.08, 0.42, 1.18, true],
+                [ 1.08, 0.42, 1.18, true],
+                [-1.08, 0.42, -1.18, false],
+                [ 1.08, 0.42, -1.18, false]
+            ];
+            coords.forEach(([x, y, z, isFront]) => {
+                const pivot = new THREE.Group();
+                pivot.position.set(x, y, z);
+                const w = new THREE.Mesh(wheelGeo, wheelMat);
+                pivot.add(w);
+                this.bodyGroup.add(pivot);
+                this.allWheels.push(w);
+                if (isFront) this.frontWheels.push(pivot);
+            });
+
+            // プレイヤー専用：制動距離ガイドバー＆AEBセンサー扇形ビーム
+            if (this.isPlayer) {
+                const guideGeo = new THREE.PlaneGeometry(1.5, 1.0);
+                guideGeo.translate(0, 0.5, 0);
+                const guideMat = new THREE.MeshBasicMaterial({
+                    color: 0x38bdf8, transparent: true, opacity: 0.38, side: THREE.DoubleSide
+                });
+                this.brakeGuideMesh = new THREE.Mesh(guideGeo, guideMat);
+                this.brakeGuideMesh.rotation.x = Math.PI / 2;
+                this.brakeGuideMesh.position.set(0, 0.08, 2.0);
+                this.mesh.add(this.brakeGuideMesh);
+
+                const aebGeo = new THREE.CircleGeometry(18, 18, Math.PI * 0.38, Math.PI * 0.24);
+                const aebMat = new THREE.MeshBasicMaterial({
+                    color: 0x10b981, transparent: true, opacity: 0.22, side: THREE.DoubleSide
+                });
+                this.aebConeMesh = new THREE.Mesh(aebGeo, aebMat);
+                this.aebConeMesh.rotation.x = Math.PI / 2;
+                this.aebConeMesh.position.set(0, 0.07, 1.9);
+                this.aebConeMesh.visible = cfg.aeb;
+                this.mesh.add(this.aebConeMesh);
+            }
+        }
+
+        placeOnGrid(idx) {
+            // 3台が団子にならないよう横幅・前後間隔を広めに配置
+            const latOffsets = [0, -5.8, 5.8];
+            const backSteps  = [4, 7, 10];
+            const sIdx = (TRACK_POINTS - backSteps[idx % 3]) % TRACK_POINTS;
+            const s = trackSamples[sIdx];
+            const lat = latOffsets[idx % 3];
+
+            this.pos.set(s.pos.x + s.right.x * lat, 0, s.pos.z + s.right.z * lat);
+            this.yaw = Math.atan2(s.tangent.x, s.tangent.z);
+            this.sampleIdx = sIdx;
+            this.trackT = s.t;
+            this.lateralOffset = lat;
+            this.speed = 0;
+            this.syncMesh(0);
+        }
+
+        registerCollision(reasonText) {
+            if (!this.isPlayer || this.invulnTimer > 0 || gameState !== 'RACING') return;
+            this.collisions++;
+            this.invulnTimer = 1.3;
+            this.bonusScore -= 120;
+            triggerHitFlash();
+            addScorePopup(`💥 ${reasonText} (${this.collisions}/${MAX_COLLISIONS})`, 'minus');
+
+            if (this.collisions >= MAX_COLLISIONS) {
+                onPlayerGameOver();
+            }
+        }
+
+        useItem() {
+            if (!this.item) return;
+            const id = this.item.id;
+            if (id === 'TURBO') {
+                this.turboTimer = Math.max(this.turboTimer, 2.3);
+                if (this.isPlayer) {
+                    this.bonusScore += 40;
+                    addScorePopup('⚡ ターボ発動！ +40', 'plus');
+                }
+            } else if (id === 'OIL') {
+                const fwdX = Math.sin(this.yaw);
+                const fwdZ = Math.cos(this.yaw);
+                const ox = this.pos.x - fwdX * 3.8;
+                const oz = this.pos.z - fwdZ * 3.8;
+                spawnOilSlick(ox, oz, this);
+                if (this.isPlayer) {
+                    addScorePopup('🛢️ オイル設置！', 'info');
+                }
+            }
+            this.item = null;
+        }
+
+        update(dt) {
+            if (gameState !== 'RACING') return;
+
+            // タイマー更新
+            if (this.turboTimer > 0) this.turboTimer = Math.max(0, this.turboTimer - dt);
+            if (this.oilSlipTimer > 0) this.oilSlipTimer = Math.max(0, this.oilSlipTimer - dt);
+            if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+            if (this.chargePopupCooldown > 0) this.chargePopupCooldown = Math.max(0, this.chargePopupCooldown - dt);
+
+            const mu = WEATHERS[cfg.weather].mu;
+            const dCfg = DIFFICULTIES[cfg.diff];
+            const s = findNearestSample(this.pos.x, this.pos.z);
+
+            // 入力取得
+            let gas = 0, brk = 0, steer = 0, wantItem = false;
+            if (this.isPlayer && !this.finished) {
+                gas = (keyInput.up || touchInput.up) ? 1 : 0;
+                brk = (keyInput.down || touchInput.down) ? 1 : 0;
+                steer = ((keyInput.left || touchInput.left) ? 1 : 0) - ((keyInput.right || touchInput.right) ? 1 : 0);
+                if (itemTriggerQueued) {
+                    wantItem = true;
+                    itemTriggerQueued = false;
+                }
+            } else {
+                const ai = this.computeAI(dt, s, dCfg);
+                gas = ai.gas;
+                brk = ai.brk;
+                steer = ai.steer;
+                wantItem = ai.wantItem;
+            }
+
+            if (wantItem && this.item) {
+                this.useItem();
+            }
+
+            // CPU専用の定期ニトロ（難しい・鬼・神モード）
+            if (!this.isPlayer && !this.finished && dCfg.autoNitroInterval > 0) {
+                this.aiAutoNitroTimer -= dt;
+                if (this.aiAutoNitroTimer <= 0) {
+                    this.turboTimer = Math.max(this.turboTimer, cfg.diff === 'GOD' ? 2.5 : 1.7);
+                    this.aiAutoNitroTimer = dCfg.autoNitroInterval * (0.85 + Math.random() * 0.3);
+                }
+            }
+
+            // ADAS状態リセット
+            this.aebActive = false;
+            this.lkaActive = false;
+            this.absLocking = false;
+
+            const fwdX = Math.sin(this.yaw);
+            const fwdZ = Math.cos(this.yaw);
+
+            // --- 安全サポート1：AEB（自動ブレーキ） ---
+            if (this.isPlayer && cfg.aeb && this.speed > 8) {
+                const detectDist = Math.max(12, (this.speed * this.speed) / (2 * Math.max(0.45, mu) * GRAVITY) + 6);
+                let danger = false;
+
+                // 前方の他車を検知
+                for (const other of cars) {
+                    if (other === this) continue;
+                    const dx = other.pos.x - this.pos.x;
+                    const dz = other.pos.z - this.pos.z;
+                    const along = dx * fwdX + dz * fwdZ;
+                    if (along > 2.0 && along < detectDist) {
+                        const perp = Math.abs(dx * (-fwdZ) + dz * fwdX);
+                        if (perp < 2.9 && this.speed > other.speed + 2) {
+                            danger = true;
+                            break;
+                        }
+                    }
+                }
+                // 前方のオイルを検知
+                if (!danger) {
+                    for (const oil of oilSlicks) {
+                        const dx = oil.pos.x - this.pos.x;
+                        const dz = oil.pos.z - this.pos.z;
+                        const along = dx * fwdX + dz * fwdZ;
+                        if (along > 1.5 && along < detectDist * 0.85) {
+                            const perp = Math.abs(dx * (-fwdZ) + dz * fwdX);
+                            if (perp < 2.6) {
+                                danger = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                // 高速で壁に向かっている場合も検知
+                if (!danger && Math.abs(this.lateralOffset) > WALL_LIMIT - 2.6 && this.speed > 26) {
+                    const outward = (fwdX * s.right.x + fwdZ * s.right.z) * Math.sign(this.lateralOffset);
+                    if (outward > 0.28) danger = true;
+                }
+
+                if (danger) {
+                    this.aebActive = true;
+                    gas = 0;
+                    brk = Math.max(brk, 0.85);
+                    if (!this.wasAebActive) {
+                        this.aebCount++;
+                        this.bonusScore += 60;
+                        addScorePopup('+60 AEB危険回避！', 'plus');
+                    }
+                }
+            }
+            this.wasAebActive = this.aebActive;
+
+            // --- 安全サポート2：LKA（車線キープ支援：コース端で中央方向へ優しく戻す） ---
+            if (this.isPlayer && cfg.lka && Math.abs(this.lateralOffset) > WALL_LIMIT - 3.6 && this.speed > 4) {
+                this.lkaActive = true;
+                const excess = Math.abs(this.lateralOffset) - (WALL_LIMIT - 3.6);
+                const corr = Math.sign(this.lateralOffset) * Math.min(0.85, excess * 0.32);
+                steer = Math.max(-1, Math.min(1, steer + corr));
+            }
+
+            // --- 安全サポート3：ABS（ロック防止：雨・雪の急ブレーキでも操舵と制動力を維持） ---
+            let effMu = mu;
+            let absSteerMult = 1.0;
+            if (this.isPlayer && brk > 0 && this.speed > 10 && mu < 1.0) {
+                if (!cfg.abs) {
+                    this.absLocking = true;
+                    effMu = mu * 0.72;
+                    absSteerMult = 0.24;
+                } else {
+                    effMu = mu * 1.12;
+                    absSteerMult = 0.96;
+                }
+            }
+
+            // 最高速・加速度計算
+            let maxSpd = this.spec.maxSpd;
+            let accelPower = this.spec.accel;
+
+            if (!this.isPlayer) {
+                maxSpd = CAR_SPECS[cfg.car].maxSpd * this.aiSpeedMult;
+                accelPower = CAR_SPECS[cfg.car].accel * dCfg.accelMult;
+                if (playerCar && !this.finished && dCfg.catchupBoost > 0) {
+                    const progressDiff = (playerCar.lap + playerCar.trackT) - (this.lap + this.trackT);
+                    if (progressDiff > 0.04) {
+                        maxSpd *= (1 + dCfg.catchupBoost);
+                    }
+                }
+            }
+
+            // ターボ加算
+            if (this.turboTimer > 0) {
+                maxSpd += this.isPlayer ? 13.5 : (cfg.diff === 'GOD' ? 18.0 : 14.5);
+                accelPower *= 1.45;
+            }
+
+            // オイルスリップ減速（神モードはほぼ無効）
+            if (this.oilSlipTimer > 0) {
+                const resist = this.isPlayer ? 1.0 : dCfg.oilResist;
+                maxSpd *= (1 - 0.42 * resist);
+            }
+
+            // エネルギー枯渇時のセーフモード
+            if (this.energy <= 0.1) {
+                maxSpd *= 0.62;
+                accelPower *= 0.6;
+            }
+
+            // 前進・ブレーキ・バック挙動
+            this.isRegen = false;
+            if (gas > 0) {
+                if (this.speed < maxSpd) {
+                    this.speed = Math.min(maxSpd, this.speed + accelPower * dt);
+                } else {
+                    this.speed = Math.max(maxSpd, this.speed - 14 * dt);
+                }
+                const drainMult = this.isPlayer ? 1.0 : dCfg.drainMult;
+                const spdFactor = 0.45 + 0.55 * (Math.abs(this.speed) / this.spec.maxSpd);
+                this.energy = Math.max(0, this.energy - this.spec.drain * spdFactor * drainMult * dt);
+            } else if (brk > 0) {
+                if (this.speed > 0.5) {
+                    const decel = 34 * Math.max(0.42, effMu);
+                    const prevSpd = this.speed;
+                    this.speed = Math.max(0, this.speed - decel * dt);
+                    if (this.spec.regen > 0 && prevSpd > 6) {
+                        const gain = (prevSpd - this.speed) * 0.24 * this.spec.regen;
+                        const before = this.energy;
+                        this.energy = Math.min(this.spec.cap, this.energy + gain);
+                        this.regenTotal += (this.energy - before);
+                        this.isRegen = true;
+                    }
+                } else {
+                    this.speed = Math.max(-14, this.speed - 18 * dt);
+                }
+            } else {
+                // アクセルオフ（惰性減速＋軽い回生ブレーキ）
+                if (this.speed > 0) {
+                    const prevSpd = this.speed;
+                    const coastDecel = this.spec.regen > 0 ? 10.5 : 7.5;
+                    this.speed = Math.max(0, this.speed - coastDecel * dt);
+                    if (this.spec.regen > 0 && prevSpd > 8) {
+                        const gain = (prevSpd - this.speed) * 0.16 * this.spec.regen;
+                        const before = this.energy;
+                        this.energy = Math.min(this.spec.cap, this.energy + gain);
+                        this.regenTotal += (this.energy - before);
+                        this.isRegen = true;
+                    }
+                } else if (this.speed < 0) {
+                    this.speed = Math.min(0, this.speed + 16 * dt);
+                }
+            }
+
+            // ステアリング回転（軽快かつ素直なハンドリング）
+            const spdRatio = Math.min(1, Math.abs(this.speed) / 14);
+            const revSign = this.speed >= -0.1 ? 1 : -1;
+            const weatherSteerMult = this.isPlayer ? (0.76 + 0.24 * mu) : 1.0;
+            const oilWobble = (this.oilSlipTimer > 0 && (this.isPlayer || dCfg.oilResist > 0.3))
+                ? Math.sin(performance.now() * 0.025) * 0.55 * (this.isPlayer ? 1 : dCfg.oilResist)
+                : 0;
+            const turnRate = (steer * 2.15 * weatherSteerMult * absSteerMult + oilWobble) * spdRatio * revSign;
+            this.yaw = normalizeAngle(this.yaw + turnRate * dt);
+
+            // 遠心力＆制動距離の計算
+            const latAccel = Math.abs(this.speed * turnRate);
+            const maxGripAccel = Math.max(0.45, mu) * GRAVITY * 3.1;
+            this.gripRatio = Math.min(1.25, latAccel / maxGripAccel);
+            this.stopDist = (this.speed > 0.5)
+                ? (this.speed * this.speed) / (2 * Math.max(0.42, effMu) * GRAVITY * 1.9)
+                : 0;
+
+            // 雨・雪のオーバースピード時だけ軽く外へ膨らむ
+            let driftPushX = 0, driftPushZ = 0;
+            if (this.isPlayer && this.gripRatio > 0.85 && Math.abs(steer) > 0.1) {
+                const slipMag = (this.gripRatio - 0.85) * 6.5;
+                const outSign = steer > 0 ? 1 : -1;
+                driftPushX = -Math.cos(this.yaw) * outSign * slipMag;
+                driftPushZ =  Math.sin(this.yaw) * outSign * slipMag;
+            }
+
+            // 座標更新（Y=0完全固定）
+            this.pos.x += (Math.sin(this.yaw) * this.speed + driftPushX) * dt;
+            this.pos.z += (Math.cos(this.yaw) * this.speed + driftPushZ) * dt;
+            this.pos.y = 0;
+
+            // 240点全点探索によるコース投影＆ラップ判定＆絶対にハマらない壁スライド処理
+            const ns = findNearestSample(this.pos.x, this.pos.z);
+            const prevT = this.trackT;
+            this.sampleIdx = ns.idx;
+            this.trackT = ns.t;
+
+            const dx = this.pos.x - ns.pos.x;
+            const dz = this.pos.z - ns.pos.z;
+            this.lateralOffset = dx * ns.right.x + dz * ns.right.z;
+
+            // 4セクター通過チェック（逆走による不正カウント完全防止）
+            const sec = Math.floor(ns.t * 4);
+            if (sec >= 0 && sec < 4) this.passed[sec] = true;
+
+            if (prevT > 0.82 && ns.t < 0.18 && this.passed[1] && this.passed[2] && this.passed[3]) {
+                this.passed = [true, false, false, false];
+                this.lap++;
+                if (this.lap > TOTAL_LAPS && !this.finished) {
+                    this.finished = true;
+                    this.finishTime = raceTime;
+                    if (this.isPlayer) {
+                        this.syncMesh(dt);
+                        onPlayerFinish();
+                        return;
+                    }
+                } else if (this.isPlayer && this.lap === TOTAL_LAPS) {
+                    addScorePopup('🏁 FINAL LAP！', 'info');
+                }
+            }
+
+            // 壁接触処理：速度をゼロにせず、コース接線方向へ滑らかにスライドさせる
+            if (Math.abs(this.lateralOffset) > WALL_LIMIT) {
+                const sign = Math.sign(this.lateralOffset);
+                const clampedLat = sign * (WALL_LIMIT - 0.12);
+                this.pos.x = ns.pos.x + ns.right.x * clampedLat;
+                this.pos.z = ns.pos.z + ns.right.z * clampedLat;
+                this.lateralOffset = clampedLat;
+
+                const tangentYaw = Math.atan2(ns.tangent.x, ns.tangent.z);
+                this.yaw = lerpAngle(this.yaw, tangentYaw, 0.42);
+                if (this.speed > 14) {
+                    this.speed = Math.max(14, this.speed * 0.82);
+                }
+                if (this.isPlayer && !this.finished) {
+                    this.registerCollision('壁に衝突！');
+                    if (gameState !== 'RACING') return;
+                }
+            }
+
+            // 見た目補間＆メッシュ同期
+            this.steerVisual += (steer * 0.44 - this.steerVisual) * Math.min(1, dt * 12);
+            const targetRoll = steer * 0.08 * spdRatio;
+            this.rollVisual += (targetRoll - this.rollVisual) * Math.min(1, dt * 10);
+            this.syncMesh(dt);
+        }
+
+        computeAI(dt, currentSample, dCfg) {
+            this.aiWanderTimer -= dt;
+            if (this.aiWanderTimer <= 0) {
+                this.aiWanderOffset = (Math.random() - 0.5) * 2 * dCfg.wander;
+                this.aiWanderTimer = 1.6 + Math.random() * 2.2;
+            }
+
+            const lookAheadSteps = cfg.diff === 'GOD' ? 7 : (cfg.diff === 'ONI' ? 8 : 10);
+            const targetSample = trackSamples[(currentSample.idx + lookAheadSteps) % TRACK_POINTS];
+
+            let targetLat = this.aiWanderOffset;
+            if (dCfg.apexCut > 0 && targetSample.curveSign !== 0) {
+                targetLat = targetSample.curveSign * (WALL_LIMIT - 2.6) * dCfg.apexCut;
+            }
+
+            // オイル自動回避（鬼・神モード）
+            if (dCfg.oilAvoid) {
+                for (const oil of oilSlicks) {
+                    const d = Math.hypot(oil.pos.x - this.pos.x, oil.pos.z - this.pos.z);
+                    if (d < 20) {
+                        const oLat = (oil.pos.x - targetSample.pos.x) * targetSample.right.x
+                                   + (oil.pos.z - targetSample.pos.z) * targetSample.right.z;
+                        if (Math.abs(oLat - targetLat) < 3.6) {
+                            targetLat = oLat > 0
+                                ? Math.max(-WALL_LIMIT + 2.5, oLat - 5.2)
+                                : Math.min(WALL_LIMIT - 2.5, oLat + 5.2);
+                        }
+                    }
+                }
+            }
+
+            const tx = targetSample.pos.x + targetSample.right.x * targetLat;
+            const tz = targetSample.pos.z + targetSample.right.z * targetLat;
+            const desiredYaw = Math.atan2(tx - this.pos.x, tz - this.pos.z);
+            const diff = normalizeAngle(desiredYaw - this.yaw);
+
+            const steerGain = cfg.diff === 'GOD' ? 3.8 : (cfg.diff === 'ONI' ? 3.2 : 2.3);
+            const steer = Math.max(-1, Math.min(1, diff * steerGain));
+
+            let gas = 1;
+            let brk = 0;
+            if (dCfg.cornerSlow > 0 && Math.abs(diff) > 0.32 && this.speed > 28) {
+                gas = 1 - dCfg.cornerSlow;
+                if (Math.abs(diff) > 0.55) brk = dCfg.cornerSlow * 0.6;
+            }
+
+            let wantItem = false;
+            if (this.item) {
+                this.aiItemTimer -= dt;
+                if (this.aiItemTimer <= 0) {
+                    wantItem = true;
+                    this.aiItemTimer = cfg.diff === 'GOD' ? 0.4 : 1.5;
+                }
+            }
+
+            return { gas, brk, steer, wantItem };
+        }
+
+        syncMesh(dt) {
+            this.mesh.position.set(this.pos.x, 0, this.pos.z);
+            this.mesh.rotation.y = this.yaw;
+            this.bodyGroup.rotation.z = this.rollVisual;
+
+            if (this.invulnTimer > 0) {
+                this.bodyGroup.visible = Math.floor(this.invulnTimer * 14) % 2 === 0;
+            } else {
+                this.bodyGroup.visible = true;
+            }
+
+            this.frontWheels.forEach(p => { p.rotation.y = this.steerVisual; });
+            this.allWheels.forEach(w => { w.rotation.x += this.speed * dt * 0.7; });
+
+            if (this.flameMesh) {
+                this.flameMesh.visible = this.turboTimer > 0;
+                if (this.turboTimer > 0) {
+                    this.flameMesh.scale.set(1, 0.8 + Math.random() * 0.5, 1);
+                }
+            }
+
+            if (this.isPlayer && this.brakeGuideMesh) {
+                const len = Math.max(0.5, Math.min(40, this.stopDist));
+                this.brakeGuideMesh.scale.set(1, len, 1);
+                this.brakeGuideMesh.visible = this.speed > 3 && gameState === 'RACING';
+                const mat = this.brakeGuideMesh.material;
+                if (this.aebActive) mat.color.setHex(0xef4444);
+                else if (this.stopDist > 18) mat.color.setHex(0xf59e0b);
+                else mat.color.setHex(0x38bdf8);
+            }
+            if (this.isPlayer && this.aebConeMesh) {
+                this.aebConeMesh.visible = cfg.aeb && gameState === 'RACING';
+                this.aebConeMesh.material.color.setHex(this.aebActive ? 0xef4444 : 0x10b981);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. コースオブジェクト（アイテム・チャージ・オイル・車同士衝突・順位確定）
+    // -------------------------------------------------------------------------
+    function spawnOilSlick(x, z, owner) {
+        const mesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(2.1, 2.2, 0.08, 16),
+            new THREE.MeshPhongMaterial({ color: 0x1e1b4b, shininess: 120 })
+        );
+        mesh.position.set(x, 0.05, z);
+        worldGroup.add(mesh);
+        oilSlicks.push({ mesh, pos: new THREE.Vector3(x, 0, z), owner, life: 16.0 });
+    }
+
+    function clampCarInsideWall(car) {
+        const ns = findNearestSample(car.pos.x, car.pos.z);
+        const dx = car.pos.x - ns.pos.x;
+        const dz = car.pos.z - ns.pos.z;
+        const lat = dx * ns.right.x + dz * ns.right.z;
+        if (Math.abs(lat) > WALL_LIMIT) {
+            const clampedLat = Math.sign(lat) * (WALL_LIMIT - 0.12);
+            car.pos.x = ns.pos.x + ns.right.x * clampedLat;
+            car.pos.z = ns.pos.z + ns.right.z * clampedLat;
+            car.lateralOffset = clampedLat;
+        }
+        car.syncMesh(0);
+    }
+
+    function updateRankings() {
+        const sorted = [...cars].sort((a, b) => {
+            if (a.finished && b.finished) return a.finishTime - b.finishTime;
+            if (a.finished) return -1;
+            if (b.finished) return 1;
+            return (b.lap + b.trackT) - (a.lap + a.trackT);
+        });
+        sorted.forEach((c, idx) => { c.rank = idx + 1; });
+    }
+
+    function updateWorldObjects(dt) {
+        if (gameState !== 'RACING') return;
+        const dCfg = DIFFICULTIES[cfg.diff];
+
+        // アイテムボックス（ターボ / オイルの2種のみ）
+        itemBoxes.forEach(box => {
+            if (!box.active) {
+                box.respawn -= dt;
+                if (box.respawn <= 0) {
+                    box.active = true;
+                    box.mesh.visible = true;
+                }
+                return;
+            }
+            box.mesh.rotation.y += dt * 2.0;
+
+            for (const c of cars) {
+                const d = Math.hypot(c.pos.x - box.pos.x, c.pos.z - box.pos.z);
+                if (d < 2.8) {
+                    box.active = false;
+                    box.mesh.visible = false;
+                    box.respawn = 4.5;
+                    if (!c.item) {
+                        const turboProb = c.isPlayer ? 0.65 : dCfg.turboChance;
+                        c.item = Math.random() < turboProb ? ITEMS.TURBO : ITEMS.OIL;
+                        if (c.isPlayer) {
+                            addScorePopup(`${c.item.emoji} ${c.item.name}GET！`, 'info');
+                        }
+                    }
+                    break;
+                }
+            }
+        });
+
+        // チャージレーン（エネルギー回復）
+        chargeZones.forEach(zone => {
+            for (const c of cars) {
+                const d = Math.hypot(c.pos.x - zone.pos.x, c.pos.z - zone.pos.z);
+                if (d < zone.radius) {
+                    const before = c.energy;
+                    c.energy = Math.min(c.spec.cap, c.energy + 22 * dt);
+                    if (c.isPlayer && c.energy > before + 0.05) {
+                        c.isRegen = true;
+                        if (c.chargePopupCooldown <= 0) {
+                            c.chargePopupCooldown = 2.5;
+                            addScorePopup('⚡ チャージレーン回復！', 'plus');
+                        }
+                    }
+                }
+            }
+        });
+
+        // オイルスリック判定
+        for (let i = oilSlicks.length - 1; i >= 0; i--) {
+            const oil = oilSlicks[i];
+            oil.life -= dt;
+            if (oil.life <= 0) {
+                worldGroup.remove(oil.mesh);
+                oil.mesh.geometry.dispose();
+                oil.mesh.material.dispose();
+                oilSlicks.splice(i, 1);
+                continue;
+            }
+            for (const c of cars) {
+                if (oil.life > 15.2 && c === oil.owner) continue;
+                const d = Math.hypot(c.pos.x - oil.pos.x, c.pos.z - oil.pos.z);
+                if (d < 2.5) {
+                    c.oilSlipTimer = Math.max(c.oilSlipTimer, 1.8);
+                    if (c.isPlayer) {
+                        addScorePopup('🛢️ オイルでスリップ！', 'minus');
+                    }
+                    worldGroup.remove(oil.mesh);
+                    oil.mesh.geometry.dispose();
+                    oil.mesh.material.dispose();
+                    oilSlicks.splice(i, 1);
+                    break;
+                }
+            }
+        }
+
+        // 車両同士の衝突（押し出し＋壁内クランプ＋プレイヤー衝突カウント）
+        for (let i = 0; i < cars.length; i++) {
+            for (let j = i + 1; j < cars.length; j++) {
+                const a = cars[i], b = cars[j];
+                const dx = a.pos.x - b.pos.x;
+                const dz = a.pos.z - b.pos.z;
+                const dist = Math.hypot(dx, dz);
+                const minDist = CAR_RADIUS * 2.05;
+                if (dist < minDist && dist > 0.001) {
+                    const nx = dx / dist;
+                    const nz = dz / dist;
+                    const push = (minDist - dist) * 0.55;
+                    a.pos.x += nx * push;
+                    a.pos.z += nz * push;
+                    b.pos.x -= nx * push;
+                    b.pos.z -= nz * push;
+
+                    clampCarInsideWall(a);
+                    clampCarInsideWall(b);
+
+                    if (a.isPlayer) a.registerCollision('ライバル車に衝突！');
+                    if (b.isPlayer) b.registerCollision('ライバル車に衝突！');
+                    if (gameState !== 'RACING') return;
+                }
+            }
+        }
+
+        updateRankings();
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. 揺れゼロカメラ・HUD・2Dミニマップ・リザルトグラフ
+    // -------------------------------------------------------------------------
+    const camPosCur = new THREE.Vector3(0, 12, -20);
+    const camLookCur = new THREE.Vector3(0, 1, 0);
+
+    function updateCamera(dt) {
+        if (gameState === 'TITLE') {
+            titleAngle += dt * 0.14;
+            const s = getSampleByT((titleAngle * 0.08) % 1);
+            const lookS = getSampleByT((titleAngle * 0.08 + 0.06) % 1);
+            camera.position.set(
+                s.pos.x + Math.cos(titleAngle) * 28,
+                22,
+                s.pos.z + Math.sin(titleAngle) * 28
+            );
+            camera.lookAt(lookS.pos.x, 1, lookS.pos.z);
+            return;
+        }
+
+        if (!playerCar) return;
+
+        // 進行方向ベクトルに基づく指数減衰補間（一切ガタつかない）
+        const fwdX = Math.sin(playerCar.yaw);
+        const fwdZ = Math.cos(playerCar.yaw);
+        const targetPos = new THREE.Vector3(
+            playerCar.pos.x - fwdX * 11.2,
+            5.4,
+            playerCar.pos.z - fwdZ * 11.2
+        );
+        const targetLook = new THREE.Vector3(
+            playerCar.pos.x + fwdX * 12.0,
+            1.4,
+            playerCar.pos.z + fwdZ * 12.0
+        );
+
+        const alpha = 1 - Math.exp(-9.0 * dt);
+        camPosCur.lerp(targetPos, alpha);
+        camLookCur.lerp(targetLook, alpha);
+        camera.position.copy(camPosCur);
+        camera.lookAt(camLookCur);
+    }
+
+    function snapCameraToPlayer() {
+        if (!playerCar) return;
+        const fwdX = Math.sin(playerCar.yaw);
+        const fwdZ = Math.cos(playerCar.yaw);
+        camPosCur.set(playerCar.pos.x - fwdX * 11.2, 5.4, playerCar.pos.z - fwdZ * 11.2);
+        camLookCur.set(playerCar.pos.x + fwdX * 12.0, 1.4, playerCar.pos.z + fwdZ * 12.0);
+        camera.position.copy(camPosCur);
+        camera.lookAt(camLookCur);
+    }
+
+    function computeLiveScore() {
+        if (!playerCar) return 1000;
+        const energyPct = playerCar.energy / playerCar.spec.cap;
+        const base = 1000 + Math.round(energyPct * 300) + Math.round(playerCar.regenTotal * 12) + playerCar.bonusScore;
+        return Math.max(0, base);
+    }
+
+    function updateHUD() {
+        if (!playerCar) return;
+
+        document.getElementById('hud-rank').textContent = `${playerCar.rank}/3位`;
+        document.getElementById('hud-lap').textContent = `LAP ${Math.min(playerCar.lap, TOTAL_LAPS)} / ${TOTAL_LAPS}`;
+        document.getElementById('hud-time').textContent = formatTime(raceTime);
+
+        const remain = Math.max(0, MAX_COLLISIONS - playerCar.collisions);
+        document.getElementById('hud-hearts').textContent = '❤️'.repeat(remain) + '🖤'.repeat(MAX_COLLISIONS - remain);
+        document.getElementById('hud-hits').textContent = `(${playerCar.collisions}/${MAX_COLLISIONS})`;
+
+        document.getElementById('hud-score').textContent = computeLiveScore();
+
+        const slot = document.getElementById('item-slot');
+        const tItemBtn = document.getElementById('t-item');
+        if (playerCar.item) {
+            slot.classList.add('has-item');
+            document.getElementById('hud-item-emoji').textContent = playerCar.item.emoji;
+            document.getElementById('hud-item-name').textContent = playerCar.item.name;
+            tItemBtn.classList.add('ready');
+            tItemBtn.innerHTML = `${playerCar.item.emoji}<span>使う</span>`;
+        } else {
+            slot.classList.remove('has-item');
+            document.getElementById('hud-item-emoji').textContent = '📦';
+            document.getElementById('hud-item-name').textContent = 'アイテムなし';
+            tItemBtn.classList.remove('ready');
+            tItemBtn.innerHTML = '⚡<span>ITEM</span>';
+        }
+
+        const badges = [];
+        if (playerCar.aebActive) badges.push('<span class="badge-pill warn">🛑 AEB作動中</span>');
+        if (playerCar.lkaActive) badges.push('<span class="badge-pill ok">🛣️ LKA車線補正</span>');
+        if (playerCar.absLocking) badges.push('<span class="badge-pill warn">⚠️ タイヤロック</span>');
+        if (playerCar.isRegen) badges.push('<span class="badge-pill ok">♻️ 回生発電中</span>');
+        if (playerCar.energy <= 0.1) badges.push('<span class="badge-pill warn">🪫 エネルギー切れ(減速)</span>');
+        document.getElementById('adas-badges').innerHTML = badges.join('');
+
+        const kmh = Math.round(Math.abs(playerCar.speed) * 2.8);
+        document.getElementById('hud-speed').textContent = kmh;
+        document.getElementById('hud-brake-dist').textContent = `制動距離 ${Math.round(playerCar.stopDist)}m`;
+
+        const ePct = Math.max(0, Math.min(100, Math.round((playerCar.energy / playerCar.spec.cap) * 100)));
+        document.getElementById('hud-energy-pct').textContent = `${ePct}%`;
+        const eBar = document.getElementById('bar-energy');
+        eBar.style.width = `${ePct}%`;
+        eBar.classList.toggle('regen-glow', playerCar.isRegen);
+        if (!playerCar.isRegen) {
+            eBar.style.background = ePct > 35 ? '#10b981' : (ePct > 15 ? '#f59e0b' : '#ef4444');
+        }
+
+        const gPct = Math.min(100, Math.round(playerCar.gripRatio * 100));
+        const gBar = document.getElementById('bar-g');
+        const gTxt = document.getElementById('hud-g-txt');
+        gBar.style.width = `${gPct}%`;
+        if (gPct > 85) {
+            gBar.style.background = '#ef4444';
+            gTxt.style.color = '#fca5a5';
+            gTxt.textContent = 'スリップ注意！';
+        } else if (gPct > 55) {
+            gBar.style.background = '#f59e0b';
+            gTxt.style.color = '#fde68a';
+            gTxt.textContent = '横G大';
+        } else {
+            gBar.style.background = '#38bdf8';
+            gTxt.style.color = '#38bdf8';
+            gTxt.textContent = '安全';
+        }
+
+        drawMinimap();
+    }
+
+    function drawMinimap() {
+        const w = minimapCanvas.width;
+        const h = minimapCanvas.height;
+        minimapCtx.clearRect(0, 0, w, h);
+
+        const spanX = Math.max(1, minimapBounds.maxX - minimapBounds.minX);
+        const spanZ = Math.max(1, minimapBounds.maxZ - minimapBounds.minZ);
+        const scale = Math.min((w - 18) / spanX, (h - 18) / spanZ);
+        const offX = (w - spanX * scale) / 2;
+        const offZ = (h - spanZ * scale) / 2;
+
+        const mx = x => offX + (x - minimapBounds.minX) * scale;
+        const my = z => offZ + (z - minimapBounds.minZ) * scale;
+
+        minimapCtx.beginPath();
+        for (let i = 0; i <= TRACK_POINTS; i += 3) {
+            const p = trackSamples[i % TRACK_POINTS].pos;
+            if (i === 0) minimapCtx.moveTo(mx(p.x), my(p.z));
+            else minimapCtx.lineTo(mx(p.x), my(p.z));
+        }
+        minimapCtx.closePath();
+        minimapCtx.strokeStyle = 'rgba(255,255,255,0.45)';
+        minimapCtx.lineWidth = 5;
+        minimapCtx.stroke();
+
+        const p0 = trackSamples[0].pos;
+        minimapCtx.fillStyle = '#ffffff';
+        minimapCtx.fillRect(mx(p0.x) - 3, my(p0.z) - 3, 6, 6);
+
+        cars.forEach(c => {
+            minimapCtx.beginPath();
+            minimapCtx.arc(mx(c.pos.x), my(c.pos.z), c.isPlayer ? 5 : 3.6, 0, Math.PI * 2);
+            minimapCtx.fillStyle = c.isPlayer ? '#fbbf24' : '#' + c.spec.color.toString(16).padStart(6, '0');
+            minimapCtx.fill();
+            if (c.isPlayer) {
+                minimapCtx.strokeStyle = '#ffffff';
+                minimapCtx.lineWidth = 1.8;
+                minimapCtx.stroke();
+            }
+        });
+    }
+
+    function drawResultGraph() {
+        const canvas = document.getElementById('result-graph');
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const padL = 44;
+        const padR = 54;
+        const plotW = w - padL - padR;
+        const plotH = h - 28;
+
+        // 背景グリッド
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 4; i++) {
+            const y = 10 + plotH * (i / 4);
+            ctx.beginPath();
+            ctx.moveTo(padL, y);
+            ctx.lineTo(padL + plotW, y);
+            ctx.stroke();
+        }
+
+        if (telemetry.length < 2) return;
+        const maxT = Math.max(1, telemetry[telemetry.length - 1].t);
+        const toX = t => padL + (t / maxT) * plotW;
+
+        // 速度ライン（シアン、0〜180km/h）
+        ctx.beginPath();
+        telemetry.forEach((pt, i) => {
+            const x = toX(pt.t);
+            const y = 10 + plotH * (1 - Math.min(1, pt.kmh / 180));
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // エネルギー残量ライン（エメラルド、0〜100%）
+        ctx.beginPath();
+        telemetry.forEach((pt, i) => {
+            const x = toX(pt.t);
+            const y = 10 + plotH * (1 - Math.min(1, pt.energyPct / 100));
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // 左軸ラベル（エネルギー%）
+        ctx.fillStyle = '#34d399';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText('100%', 6, 15);
+        ctx.fillText(' 50%', 6, 14 + plotH * 0.5);
+        ctx.fillText('  0%', 6, 14 + plotH);
+
+        // 右軸ラベル（速度km/h）
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('180km', padL + plotW + 6, 15);
+        ctx.fillText(' 90km', padL + plotW + 6, 14 + plotH * 0.5);
+        ctx.fillText('  0km', padL + plotW + 6, 14 + plotH);
+
+        // 横軸ラベル（時間）
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('0s', padL, h - 3);
+        ctx.fillText(`${Math.round(maxT / 2)}s`, padL + plotW * 0.5 - 10, h - 3);
+        ctx.fillText(`${Math.round(maxT)}s`, padL + plotW - 22, h - 3);
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. レース進行制御（スタート・タイトル復帰・ゴール・ゲームオーバー）
+    // -------------------------------------------------------------------------
+    function startRace() {
+        clearAllTimers();
+        resetAllInputs();
+
+        document.getElementById('setup-screen').classList.add('hidden');
+        document.getElementById('result-screen').classList.add('hidden');
+        document.getElementById('gameover-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('touch-controls').classList.remove('hidden');
+        document.getElementById('score-popups').innerHTML = '';
+
+        buildWorld();
+
+        // 3台レース（プレイヤー車種＋残りの2車種）
+        const otherTypes = Object.keys(CAR_SPECS).filter(k => k !== cfg.car);
+        cars = [];
+        playerCar = new Car(cfg.car, true, 0);
+        cars.push(playerCar);
+        cars.push(new Car(otherTypes[0], false, 1));
+        cars.push(new Car(otherTypes[1], false, 2));
+        cars.forEach(c => worldGroup.add(c.mesh));
+        updateRankings();
+
+        raceTime = 0;
+        telemetry = [{ t: 0, kmh: 0, energyPct: 100 }];
+        telemetryTimer = 0;
+        snapCameraToPlayer();
+        updateHUD();
+
+        // カウントダウン開始
+        gameState = 'COUNTDOWN';
+        const banner = document.getElementById('countdown-banner');
+        banner.classList.remove('hidden');
+        banner.textContent = '3';
+
+        countdownTimers.push(setTimeout(() => {
+            if (gameState !== 'COUNTDOWN') return;
+            banner.textContent = '2';
+        }, 850));
+
+        countdownTimers.push(setTimeout(() => {
+            if (gameState !== 'COUNTDOWN') return;
+            banner.textContent = '1';
+        }, 1700));
+
+        countdownTimers.push(setTimeout(() => {
+            if (gameState !== 'COUNTDOWN') return;
+            banner.textContent = 'GO!!';
+            gameState = 'RACING';
+            countdownTimers.push(setTimeout(() => {
+                banner.classList.add('hidden');
+            }, 650));
+        }, 2550));
+    }
+
+    function returnToTitle() {
+        clearAllTimers();
+        resetAllInputs();
+        gameState = 'TITLE';
+
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('touch-controls').classList.add('hidden');
+        document.getElementById('result-screen').classList.add('hidden');
+        document.getElementById('gameover-screen').classList.add('hidden');
+        document.getElementById('countdown-banner').classList.add('hidden');
+        document.getElementById('setup-screen').classList.remove('hidden');
+
+        refreshBestDisplay();
+        buildWorld();
+    }
+
+    function onPlayerGameOver() {
+        clearAllTimers();
+        resetAllInputs();
+        gameState = 'GAMEOVER';
+
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('touch-controls').classList.add('hidden');
+        document.getElementById('gameover-screen').classList.remove('hidden');
+
+        document.getElementById('go-lap').textContent = `LAP ${Math.min(playerCar.lap, TOTAL_LAPS)} / ${TOTAL_LAPS}`;
+        document.getElementById('go-time').textContent = formatTime(raceTime);
+        document.getElementById('go-score').textContent = `${computeLiveScore()} pt`;
+
+        const tips = [];
+        if (!cfg.aeb) tips.push('<strong>AEB（自動ブレーキ）をON</strong>にすると、前方の車や壁を検知して自動で減速してくれます。');
+        if (!cfg.lka) tips.push('<strong>LKA（車線キープ支援）をON</strong>にすると、コース端に近づいたときに中央へ戻すサポートが働きます。');
+        if (cfg.weather !== 'SUNNY' && !cfg.abs) {
+            tips.push('雨や雪の路面では制動距離が大幅に伸びます。<strong>ABSをON</strong>にして、カーブの手前で早めに減速してみよう！');
+        } else {
+            tips.push('カーブの前でアクセルを少し離すと、スピードが落ち着き曲がりやすくなります（EV・HVは回生発電もできて一石二鳥！）。');
+        }
+        document.getElementById('go-advice-list').innerHTML = tips.map(t => `<li>${t}</li>`).join('');
+    }
+
+    function onPlayerFinish() {
+        // ゴール瞬間の最新進捗で順位を確定させてから画面生成（接戦ズレ防止）
+        updateRankings();
+        telemetry.push({
+            t: playerCar.finishTime || raceTime,
+            kmh: Math.round(Math.abs(playerCar.speed) * 2.8),
+            energyPct: (playerCar.energy / playerCar.spec.cap) * 100
+        });
+
+        clearAllTimers();
+        resetAllInputs();
+        gameState = 'FINISHED';
+
+        document.getElementById('hud').classList.add('hidden');
+        document.getElementById('touch-controls').classList.add('hidden');
+        document.getElementById('result-screen').classList.remove('hidden');
+
+        // 4項目スコア計算
+        const finishTime = playerCar.finishTime || raceTime;
+        const timePts = Math.max(200, Math.round(1800 - finishTime * 11));
+        const energyPct = Math.round((playerCar.energy / playerCar.spec.cap) * 100);
+        const ecoPts = Math.round(energyPct * 6 + playerCar.regenTotal * 14);
+        const safePts = Math.max(0, 600 - playerCar.collisions * 160 + playerCar.aebCount * 70);
+        const rankTable = [0, 800, 450, 200];
+        const rankPts = rankTable[playerCar.rank] || 200;
+        const totalScore = timePts + ecoPts + safePts + rankPts;
+
+        let grade = 'C';
+        if (totalScore >= 3200) grade = 'S';
+        else if (totalScore >= 2600) grade = 'A';
+        else if (totalScore >= 2000) grade = 'B';
+
+        const { isNewScore, isNewTime, record } = saveBestRecord(cfg.diff, totalScore, finishTime);
+        refreshBestDisplay();
+
+        const supports = [cfg.aeb ? 'AEB' : '', cfg.lka ? 'LKA' : '', cfg.abs ? 'ABS' : ''].filter(Boolean);
+        document.getElementById('res-config-line').textContent =
+            `${CAR_SPECS[cfg.car].name} ／ ${WEATHERS[cfg.weather].name} ／ 難易度：${DIFFICULTIES[cfg.diff].label} ／ 安全支援：${supports.length ? supports.join('・') : 'すべてOFF'}`;
+        document.getElementById('res-best-score').textContent = `${record.bestScore} pt`;
+        document.getElementById('res-best-time').textContent = formatTime(record.bestTime);
+
+        document.getElementById('res-grade').textContent = grade;
+        document.getElementById('res-rank-text').textContent = `${playerCar.rank}位 / 3台`;
+        document.getElementById('res-time').textContent = formatTime(finishTime);
+        document.getElementById('res-total-score').textContent = `${totalScore} pt`;
+        document.getElementById('badge-new-time').classList.toggle('hidden', !isNewTime);
+        document.getElementById('badge-new-score').classList.toggle('hidden', !isNewScore);
+
+        document.getElementById('bd-time').textContent = `+${timePts}`;
+        document.getElementById('bd-eco').textContent = `+${ecoPts}`;
+        document.getElementById('bd-eco-sub').textContent = `残${energyPct}% / 回生+${Math.round(playerCar.regenTotal)}`;
+        document.getElementById('bd-safe').textContent = `+${safePts}`;
+        document.getElementById('bd-safe-sub').textContent = `衝突${playerCar.collisions}回 / AEB${playerCar.aebCount}回`;
+        document.getElementById('bd-rank').textContent = `+${rankPts}`;
+        document.getElementById('bd-rank-sub').textContent = `${playerCar.rank}位フィニッシュ`;
+
+        const comments = [];
+        if (cfg.car === 'EV' || cfg.car === 'HV') {
+            comments.push(`減速時の<strong>回生ブレーキ</strong>でエネルギーを <strong>+${Math.round(playerCar.regenTotal)}</strong> 回復しました！運動エネルギーを電気に戻す仕組みが活きています。`);
+        } else {
+            comments.push('ガソリン車はブレーキ時の運動エネルギーが熱として失われるため回生できません。EVやHVと比べてグラフの減り方を比べてみよう！');
+        }
+        if (playerCar.collisions === 0) {
+            comments.push('接触ゼロのパーフェクト安全運転！制動距離と遠心力を意識した見事なコントロールです。');
+        } else {
+            comments.push(`壁や他車との衝突が ${playerCar.collisions} 回ありました。安全サポート（AEB・LKA・ABS）をONにして違いを実験してみよう。`);
+        }
+        if (cfg.diff === 'ONI' || cfg.diff === 'GOD') {
+            comments.push(playerCar.rank === 1
+                ? `超高難度「${DIFFICULTIES[cfg.diff].label}」で1位達成！！驚異的なドライビング技術です！`
+                : `難易度「${DIFFICULTIES[cfg.diff].label}」はイン攻めとターボが強力です。ライン取りとエネルギー管理を極めて再挑戦しよう！`);
+        }
+        document.getElementById('res-advice-list').innerHTML = comments.map(c => `<li>${c}</li>`).join('');
+
+        drawResultGraph();
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. メインアニメーションループ
+    // -------------------------------------------------------------------------
+    let lastTime = 0;
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const rawDt = (now - lastTime) / 1000;
+        const dt = (rawDt > 0 && rawDt < 0.25) ? Math.min(rawDt, 0.05) : 0.016;
+        lastTime = now;
+
+        if (gameState === 'RACING') {
+            raceTime += dt;
+            for (const c of cars) {
+                c.update(dt);
+                if (gameState !== 'RACING') break;
+            }
+            if (gameState === 'RACING') {
+                updateWorldObjects(dt);
+            }
+            if (gameState === 'RACING') {
+                updateCamera(dt);
+                updateHUD();
+
+                telemetryTimer += dt;
+                if (telemetryTimer >= 0.25 && playerCar) {
+                    telemetryTimer = 0;
+                    telemetry.push({
+                        t: raceTime,
+                        kmh: Math.round(Math.abs(playerCar.speed) * 2.8),
+                        energyPct: (playerCar.energy / playerCar.spec.cap) * 100
+                    });
+                }
+            }
+        } else {
+            updateCamera(dt);
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. UI・キーボード・マルチタッチ（親指スライド対応）初期化
+    // -------------------------------------------------------------------------
+    function initUI() {
+        // 車タイプ選択
+        document.querySelectorAll('#opt-car .choice-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                cfg.car = btn.dataset.val;
+                document.querySelectorAll('#opt-car .choice-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+            });
+        });
+
+        // 天気・路面選択
+        document.querySelectorAll('#opt-weather .choice-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                cfg.weather = btn.dataset.val;
+                document.querySelectorAll('#opt-weather .choice-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                buildWorld();
+            });
+        });
+
+        // 安全サポート（初期は必ずすべてOFF）
+        const bindToggle = (id, key) => {
+            const btn = document.getElementById(id);
+            const sync = () => {
+                btn.textContent = cfg[key] ? 'ON' : 'OFF';
+                btn.classList.toggle('on', cfg[key]);
+            };
+            sync();
+            btn.addEventListener('click', () => {
+                cfg[key] = !cfg[key];
+                sync();
+            });
+        };
+        bindToggle('tog-aeb', 'aeb');
+        bindToggle('tog-lka', 'lka');
+        bindToggle('tog-abs', 'abs');
+
+        // CPU難易度5段階選択
+        document.querySelectorAll('#opt-diff .diff-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                cfg.diff = btn.dataset.val;
+                document.querySelectorAll('#opt-diff .diff-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById('diff-desc').textContent = DIFFICULTIES[cfg.diff].desc;
+                refreshBestDisplay();
+            });
+        });
+
+        // 各種ナビゲーションボタン
+        document.getElementById('btn-start').addEventListener('click', startRace);
+        document.getElementById('btn-back-title').addEventListener('click', returnToTitle);
+        document.getElementById('btn-retry-same').addEventListener('click', startRace);
+        document.getElementById('btn-retry-setup').addEventListener('click', returnToTitle);
+        document.getElementById('btn-go-retry').addEventListener('click', startRace);
+        document.getElementById('btn-go-title').addEventListener('click', returnToTitle);
+
+        // キーボード操作
+        const handleKey = (e, pressed) => {
+            const code = e.code;
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+                e.preventDefault();
+            }
+            if (code === 'ArrowUp' || code === 'KeyW') keyInput.up = pressed;
+            if (code === 'ArrowDown' || code === 'KeyS' || code === 'ShiftLeft' || code === 'ShiftRight') keyInput.down = pressed;
+            if (code === 'ArrowLeft' || code === 'KeyA') keyInput.left = pressed;
+            if (code === 'ArrowRight' || code === 'KeyD') keyInput.right = pressed;
+            if (pressed && code === 'Space' && gameState === 'RACING') itemTriggerQueued = true;
+            if (pressed && code === 'Escape' && (gameState === 'RACING' || gameState === 'COUNTDOWN')) {
+                returnToTitle();
+            }
+        };
+        window.addEventListener('keydown', e => handleKey(e, true));
+        window.addEventListener('keyup', e => handleKey(e, false));
+
+        // フォーカス喪失・タブ切替時の押しっぱなし防止
+        window.addEventListener('blur', resetAllInputs);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) resetAllInputs();
+        });
+
+        // マルチタッチ＆親指スライド完全対応（全アクティブポインター座標からボタン領域をリアルタイム判定）
+        const touchButtons = [
+            { el: document.getElementById('t-left'),  action: 'left'  },
+            { el: document.getElementById('t-right'), action: 'right' },
+            { el: document.getElementById('t-gas'),   action: 'up'    },
+            { el: document.getElementById('t-brake'), action: 'down'  },
+            { el: document.getElementById('t-item'),  action: 'item'  }
+        ];
+
+        const evaluateTouchState = () => {
+            touchInput.up = touchInput.down = touchInput.left = touchInput.right = false;
+            const hitActions = new Set();
+
+            if (gameState === 'RACING' || gameState === 'COUNTDOWN') {
+                const rects = touchButtons.map(b => ({
+                    el: b.el,
+                    action: b.action,
+                    r: b.el.getBoundingClientRect()
+                }));
+
+                pointerPositions.forEach(pt => {
+                    for (const item of rects) {
+                        // 押しやすいよう各ボタンの周囲6pxをヒットマージンとして許容
+                        const pad = 6;
+                        if (pt.x >= item.r.left - pad && pt.x <= item.r.right + pad &&
+                            pt.y >= item.r.top - pad && pt.y <= item.r.bottom + pad) {
+                            hitActions.add(item.action);
+                        }
+                    }
+                });
+            }
+
+            touchInput.left  = hitActions.has('left');
+            touchInput.right = hitActions.has('right');
+            touchInput.up    = hitActions.has('up');
+            touchInput.down  = hitActions.has('down');
+
+            touchButtons.forEach(b => {
+                b.el.classList.toggle('pressed', hitActions.has(b.action));
+            });
+        };
+
+        const touchRoot = document.getElementById('touch-controls');
+        touchRoot.addEventListener('pointerdown', e => {
+            if (gameState !== 'RACING' && gameState !== 'COUNTDOWN') return;
+            e.preventDefault();
+            pointerPositions.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            // アイテムボタンはタップした瞬間に1回トリガー
+            const itemBtn = document.getElementById('t-item');
+            const ir = itemBtn.getBoundingClientRect();
+            if (gameState === 'RACING' &&
+                e.clientX >= ir.left - 6 && e.clientX <= ir.right + 6 &&
+                e.clientY >= ir.top - 6 && e.clientY <= ir.bottom + 6) {
+                itemTriggerQueued = true;
+            }
+            evaluateTouchState();
+        });
+
+        window.addEventListener('pointermove', e => {
+            if (!pointerPositions.has(e.pointerId)) return;
+            pointerPositions.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            evaluateTouchState();
+        });
+
+        const removePointer = e => {
+            if (!pointerPositions.has(e.pointerId)) return;
+            pointerPositions.delete(e.pointerId);
+            evaluateTouchState();
+        };
+        window.addEventListener('pointerup', removePointer);
+        window.addEventListener('pointercancel', removePointer);
+
+        refreshBestDisplay();
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. 起動処理
+    // -------------------------------------------------------------------------
+    window.onload = function () {
+        initThree();
+        initUI();
+        buildWorld();
+        lastTime = performance.now();
+        requestAnimationFrame(animate);
+    };
+    </script>
+</body>
+</html>
